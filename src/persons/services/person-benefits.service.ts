@@ -29,7 +29,10 @@ export class PersonBenefitsService {
     private readonly exclusionRepo: Repository<ContractPersonExclusion>,
   ) {}
 
-  async getPersonBenefits(personId: string): Promise<PersonBenefitsResponseDto> {
+  async getPersonBenefits(
+    personId: string,
+    contractPersonId?: string,
+  ): Promise<PersonBenefitsResponseDto> {
     // 1. Validate person existence
     const person = await this.personRepo.findOne({
       where: { id: personId },
@@ -66,7 +69,9 @@ export class PersonBenefitsService {
       return createdB - createdA;
     });
 
-    const activeCp = activeContractPersons[0];
+    const activeCp = contractPersonId
+      ? (activeContractPersons.find((cp) => cp.id === contractPersonId) ?? activeContractPersons[0])
+      : activeContractPersons[0];
     const activeContract = activeCp.contract;
 
     // 3. Resolve effective plan
@@ -108,8 +113,7 @@ export class PersonBenefitsService {
     for (const ex of exclusions) {
       if (ex.medicalServiceId) {
         excludedServicesMap.set(ex.medicalServiceId, ex);
-      }
-      if (ex.serviceCategoryId) {
+      } else if (ex.serviceCategoryId) {
         excludedCategoriesMap.set(ex.serviceCategoryId, ex);
       }
     }

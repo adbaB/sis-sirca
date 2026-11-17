@@ -15,7 +15,14 @@ import {
 import { EventualityMovement } from '../entities/eventuality-movement.entity';
 import { EventualityProviderInvoice } from '../entities/eventuality-provider-invoice.entity';
 import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
-import { EventualityServiceRequest } from '../entities/eventuality-service-request.entity';
+import {
+  EventualityServiceRequest,
+  ServiceRequestStatus,
+} from '../entities/eventuality-service-request.entity';
+import { PlanService } from '../../plans/entities/plan-service.entity';
+import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
+import { ExclusionSource } from '../../contracts/entities/exclusion-source.enum';
+import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
 import { Doctor } from '../../doctors/entities/doctor.entity';
 import { MedicalService } from '../../plans/entities/medical-service.entity';
 import { Person } from '../../persons/entities/person.entity';
@@ -1208,6 +1215,168 @@ describe('EventualitiesService - Emergencias', () => {
       });
 
       expect(updated).toBeDefined();
+    });
+  });
+
+  describe('service eligibility restrictions in createAps, createGeneralEventuality & createFromRequests', () => {
+    function setupEligibilityTx(overrides: {
+      medicalService?: unknown;
+      planService?: unknown;
+      exclusions?: unknown[];
+      doctor?: unknown;
+      requests?: unknown[];
+    }) {
+      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
+        const mgr = {
+          getRepository: jest.fn().mockImplementation((entity) => {
+            if (entity === Person) {
+              return { findOne: jest.fn().mockResolvedValue(mockPerson) };
+            }
+            if (entity === ContractPerson) {
+              return {
+                findOne: jest.fn().mockResolvedValue({
+                  ...mockContractPerson,
+                  affiliationDate: new Date('2025-01-01'),
+                }),
+              };
+            }
+            if (entity === Doctor) {
+              return { findOne: jest.fn().mockResolvedValue(overrides.doctor ?? null) };
+            }
+            if (entity === MedicalService) {
+              return { findOne: jest.fn().mockResolvedValue(overrides.medicalService ?? null) };
+            }
+            if (entity === PlanService) {
+              return { findOne: jest.fn().mockResolvedValue(overrides.planService ?? null) };
+            }
+            if (entity === ContractPersonExclusion) {
+              return { find: jest.fn().mockResolvedValue(overrides.exclusions ?? []) };
+            }
+            if (entity === EventualityServiceRequest) {
+              return {
+                find: jest.fn().mockResolvedValue(overrides.requests ?? []),
+                save: jest.fn().mockImplementation(async (x) => x),
+              };
+            }
+            return {
+              findOne: jest.fn(),
+              find: jest.fn().mockResolvedValue([]),
+              create: jest.fn((d) => d),
+              save: jest.fn(async (d) => d),
+            };
+          }),
+        };
+        return cb(mgr);
+      });
+    }
+
+    it('createAps rejects excluded service from dto.medicalServiceId', async () => {
+      setupEligibilityTx({
+        medicalService: { id: 'srv-1', name: 'Consulta APS', categoryId: 'cat-1', cost: 20 },
+        planService: { id: 'ps-1', waitingPeriodDays: 0 },
+        exclusions: [
+          {
+            medicalServiceId: 'srv-1',
+            reason: 'Excluido por patología',
+            source: ExclusionSource.MANUAL,
+          },
+        ],
+      });
+
+      await expect(
+        service.createAps({
+          personId: 'person-1',
+          contractPersonId: 'cp-1',
+          medicalServiceId: 'srv-1',
+        }),
+      ).rejects.toThrow(InvalidDomainOperationException);
+    });
+
+    it('createGeneralEventuality rejects excluded STUDY service', async () => {
+      setupEligibilityTx({
+        medicalService: { id: 'srv-eco', name: 'Eco Abdominal', categoryId: 'cat-img', cost: 35 },
+        planService: { id: 'ps-2', waitingPeriodDays: 0 },
+        exclusions: [
+          {
+            medicalServiceId: null,
+            serviceCategoryId: 'cat-img',
+            reason: 'Imágenes excluidas',
+            source: ExclusionSource.MANUAL,
+          },
+        ],
+      });
+
+      await expect(
+        service.createGeneralEventuality({
+          personId: 'person-1',
+          contractPersonId: 'cp-1',
+          type: EventualityType.STUDY,
+          medicalServiceId: 'srv-eco',
+        }),
+      ).rejects.toThrow('EXCLUIDO');
+    });
+
+    it('createFromRequests rejects when requested service is in waiting period', async () => {
+      const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
+        const mgr = {
+          getRepository: jest.fn().mockImplementation((entity) => {
+            if (entity === EventualityServiceRequest) {
+              return {
+                find: jest.fn().mockResolvedValue([
+                  {
+                    id: 'req-1',
+                    personId: 'person-1',
+                    contractPersonId: 'cp-1',
+                    eventualityId: 'evt-aps-1',
+                    medicalServiceId: 'srv-lab',
+                    serviceName: 'Perfil 20',
+                    status: ServiceRequestStatus.PENDING,
+                  },
+                ]),
+              };
+            }
+            if (entity === Person) {
+              return { findOne: jest.fn().mockResolvedValue(mockPerson) };
+            }
+            if (entity === ContractPerson) {
+              return {
+                findOne: jest.fn().mockResolvedValue({
+                  ...mockContractPerson,
+                  affiliationDate: yesterday,
+                }),
+              };
+            }
+            if (entity === MedicalService) {
+              return {
+                findOne: jest.fn().mockResolvedValue({
+                  id: 'srv-lab',
+                  name: 'Perfil 20',
+                  categoryId: 'cat-lab',
+                  cost: 25,
+                }),
+              };
+            }
+            if (entity === PlanService) {
+              return {
+                findOne: jest.fn().mockResolvedValue({ id: 'ps-3', waitingPeriodDays: 45 }),
+              };
+            }
+            if (entity === ContractPersonExclusion) {
+              return { find: jest.fn().mockResolvedValue([]) };
+            }
+            return { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]) };
+          }),
+        };
+        return cb(mgr);
+      });
+
+      await expect(
+        service.createFromRequests({
+          requestIds: ['req-1'],
+          type: EventualityType.STUDY,
+        }),
+      ).rejects.toThrow('período de carencia');
     });
   });
 });

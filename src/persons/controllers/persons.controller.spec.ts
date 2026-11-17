@@ -141,5 +141,15 @@ describe('PersonsController', () => {
       expect(benefitsService.getPersonBenefits).toHaveBeenCalledWith('1');
       expect(result).toEqual(mockBenefits);
     });
+
+    it('should forward optional contractPersonId query parameter when provided', async () => {
+      const mockBenefits = { services: [] } as unknown as PersonBenefitsResponseDto;
+      jest.spyOn(benefitsService, 'getPersonBenefits').mockResolvedValue(mockBenefits);
+
+      const result = await controller.getPersonBenefits('1', 'cp-123');
+
+      expect(benefitsService.getPersonBenefits).toHaveBeenCalledWith('1', 'cp-123');
+      expect(result).toEqual(mockBenefits);
+    });
   });
 });

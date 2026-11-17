@@ -53,6 +53,7 @@ import {
 } from '../../common/utils/date.util';
 import { generateClaimNumber } from '../helpers/claim-number-generator.helper';
 import { calculateCoverageCapAndExcess } from '../helpers/eventuality-hospitalization.helper';
+import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
 import { CreateHospitalizationDto } from '../dto/create-hospitalization.dto';
 import { UploadConsumptionSheetDto } from '../dto/upload-consumption-sheet.dto';
@@ -1780,6 +1781,18 @@ export class EventualitiesService {
         );
       }
 
+      let doctorId: string | null = null;
+      let doctor: Doctor | null = null;
+      if (dto.doctorId) {
+        doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
+        if (doctor) doctorId = doctor.id;
+      }
+
+      const srvId = dto.medicalServiceId || doctor?.defaultMedicalServiceId || null;
+      const validatedService = srvId
+        ? await assertServiceCoveredForAffiliation(manager, cp, srvId)
+        : null;
+
       const effectivePlan = cp.plan ?? cp.person?.plan;
       const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
       const globalFactor = await this.systemSettingsService.getNumeric(
@@ -1788,7 +1801,12 @@ export class EventualitiesService {
       );
       const appliedFactor = planFactor ?? globalFactor;
 
-      const estimatedCost = Number(dto.estimatedCost || 0);
+      const estimatedCost =
+        dto.estimatedCost !== undefined
+          ? Number(dto.estimatedCost)
+          : validatedService && Number(validatedService.cost) > 0
+            ? Number(validatedService.cost)
+            : 0;
       const estimatedCoverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
 
       let lockedAmount = 0;
@@ -1826,12 +1844,6 @@ export class EventualitiesService {
         }
         const claimResult = await generateClaimNumber(manager);
         claimNumber = claimResult.claimNumber;
-      }
-
-      let doctorId: string | null = null;
-      if (dto.doctorId) {
-        const doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
-        if (doctor) doctorId = doctor.id;
       }
 
       const eventuality = manager.getRepository(Eventuality).create({
@@ -1945,6 +1957,23 @@ export class EventualitiesService {
       }
 
       const period = await this.coveragePeriodService.getOrCreateActivePeriod(cp.id, manager);
+      const serviceIdsToValidate = Array.from(
+        new Set([
+          ...(dto.medicalServiceIds ?? []),
+          ...(dto.medicalServiceId ? [dto.medicalServiceId] : []),
+          ...requests.map((r) => r.medicalServiceId).filter((id): id is string => Boolean(id)),
+        ]),
+      );
+
+      const validatedServicesMap = new Map<string, MedicalService>();
+      for (const srvId of serviceIdsToValidate) {
+        const validatedSrv = await assertServiceCoveredForAffiliation(manager, cp, srvId);
+        validatedServicesMap.set(srvId, validatedSrv);
+      }
+      const fallbackValidatedService = dto.medicalServiceId
+        ? (validatedServicesMap.get(dto.medicalServiceId) ?? null)
+        : null;
+
       const effectivePlan = cp.plan ?? cp.person?.plan;
       const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
       const globalFactor = await this.systemSettingsService.getNumeric(
@@ -1958,7 +1987,10 @@ export class EventualitiesService {
       const itemsToPreload: Array<{ name: string; cost: number; salePrice: number }> = [];
 
       for (const req of requests) {
-        const srv = req.medicalService;
+        const srv =
+          req.medicalService ??
+          (req.medicalServiceId ? validatedServicesMap.get(req.medicalServiceId) : undefined) ??
+          fallbackValidatedService;
         const itemCost = srv && Number(srv.cost) > 0 ? Number(srv.cost) : 0;
         const itemSale =
           srv && Number(srv.salePrice) > 0
@@ -2071,6 +2103,19 @@ export class EventualitiesService {
       }
 
       const period = await this.coveragePeriodService.getOrCreateActivePeriod(cp.id, manager);
+      let doctor: Doctor | null = null;
+      if (dto.doctorId) {
+        doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
+      }
+
+      const srvId =
+        dto.medicalServiceId ||
+        (dto.type !== EventualityType.EMERGENCY ? doctor?.defaultMedicalServiceId : null) ||
+        null;
+      const validatedService = srvId
+        ? await assertServiceCoveredForAffiliation(manager, cp, srvId)
+        : null;
+
       const effectivePlan = cp.plan ?? cp.person?.plan;
       const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
       const globalFactor = await this.systemSettingsService.getNumeric(
@@ -2079,7 +2124,12 @@ export class EventualitiesService {
       );
       const appliedFactor = planFactor ?? globalFactor;
 
-      const estimatedCost = Number(dto.estimatedCost || 0);
+      const estimatedCost =
+        dto.estimatedCost !== undefined
+          ? Number(dto.estimatedCost)
+          : validatedService && Number(validatedService.cost) > 0
+            ? Number(validatedService.cost)
+            : 0;
       const coverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
 
       if (coverageToLock > 0 && Number(period.remainingCoverage) < coverageToLock) {

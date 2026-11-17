@@ -267,6 +267,40 @@ describe('PersonBenefitsService', () => {
       const result = await service.getPersonBenefits(mockPersonId);
       expect(result).toBeDefined();
     });
+
+    it('should select the specific ContractPerson when contractPersonId is provided', async () => {
+      personRepo.findOne.mockResolvedValue(mockPerson);
+      const cpOlder: ContractPerson = {
+        ...mockContractPerson,
+        id: 'cp-target',
+        contract: {
+          ...mockContract,
+          id: 'c-target',
+          code: 'CTR-TARGET',
+          affiliationDate: new Date('2024-01-01'),
+        } as Contract,
+      } as ContractPerson;
+      const cpNewer: ContractPerson = {
+        ...mockContractPerson,
+        id: 'cp-newer',
+        contract: {
+          ...mockContract,
+          id: 'c-newer',
+          code: 'CTR-NEWER',
+          affiliationDate: new Date('2026-06-01'),
+        } as Contract,
+      } as ContractPerson;
+
+      contractPersonRepo.find.mockResolvedValue([cpOlder, cpNewer]);
+      planServiceRepo.find.mockResolvedValue([]);
+      exclusionRepo.find.mockResolvedValue([]);
+
+      const result = await service.getPersonBenefits(mockPersonId, 'cp-target');
+      expect(result.contract.code).toBe('CTR-TARGET');
+      expect(exclusionRepo.find).toHaveBeenCalledWith({
+        where: { contractPersonId: 'cp-target' },
+      });
+    });
   });
 
   describe('Tri-State Hierarchy Classification', () => {

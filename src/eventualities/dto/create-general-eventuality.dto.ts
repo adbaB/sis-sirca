@@ -41,6 +41,10 @@ export class CreateGeneralEventualityDto {
   doctorId?: string;
 
   @IsOptional()
+  @IsUUID('4', { message: 'El ID del servicio médico debe ser un UUID válido.' })
+  readonly medicalServiceId?: string;
+
+  @IsOptional()
   @IsDateString({}, { message: 'La fecha de admisión debe ser una cadena ISO 8601 válida.' })
   admissionDate?: string;
 

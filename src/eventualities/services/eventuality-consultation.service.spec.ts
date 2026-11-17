@@ -6,6 +6,7 @@ import { SystemSettingsService } from '../../system-settings/system-settings.ser
 import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
 import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
+import { ExclusionSource } from '../../contracts/entities/exclusion-source.enum';
 import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
 
 vi.mock('../helpers/claim-number-generator.helper', () => ({
@@ -14,6 +15,7 @@ vi.mock('../helpers/claim-number-generator.helper', () => ({
 
 interface MockRepo {
   findOne: ReturnType<typeof vi.fn>;
+  find: ReturnType<typeof vi.fn>;
   findBy: ReturnType<typeof vi.fn>;
   create: ReturnType<typeof vi.fn>;
   save: ReturnType<typeof vi.fn>;
@@ -35,6 +37,7 @@ describe('EventualityConsultationService', () => {
       if (!repoMap.has(key)) {
         repoMap.set(key, {
           findOne: vi.fn(),
+          find: vi.fn().mockResolvedValue([]),
           findBy: vi.fn().mockResolvedValue([]),
           create: vi.fn((x: Record<string, unknown>) => ({ id: 'evt-new-1', ...x })),
           save: vi.fn((x: Record<string, unknown>) => Promise.resolve(x)),
@@ -240,5 +243,158 @@ describe('EventualityConsultationService', () => {
     ).rejects.toThrow(
       'El perfil de Médico Auditor es de solo lectura y no permite reprogramar ni cancelar citas.',
     );
+  });
+
+  it('rejects scheduling when the medical service is EXCLUDED for the affiliate', async () => {
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
+      id: 'cp-1',
+      affiliationDate: new Date('2025-01-01'),
+      person: { id: 'person-1', name: 'Carlos Gómez' },
+      contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
+      plan: { id: 'plan-1', name: 'Plan Oro', profitFactor: 2.0 },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      firstName: 'María',
+      lastName: 'Rojas',
+      specialty: 'Cardiología',
+      isActive: true,
+      defaultMedicalServiceId: 'srv-cardio',
+    });
+    getMockRepo('MedicalService').findOne.mockResolvedValue({
+      id: 'srv-cardio',
+      name: 'Consulta Cardiología',
+      categoryId: 'cat-1',
+      cost: 30,
+    });
+    getMockRepo('PlanService').findOne.mockResolvedValue({
+      id: 'ps-1',
+      waitingPeriodDays: 0,
+      copayAmount: 0,
+      copayPercentage: 0,
+    });
+    getMockRepo('ContractPersonExclusion').find.mockResolvedValue([
+      {
+        medicalServiceId: 'srv-cardio',
+        reason: 'Hipertensión declarada',
+        source: ExclusionSource.AUTOMATIC,
+      },
+    ]);
+
+    await expect(
+      service.scheduleConsultation({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        doctorId: 'doc-1',
+        scheduledAt: '2026-11-16T08:00:00-04:00',
+      }),
+    ).rejects.toThrow('EXCLUIDO');
+  });
+
+  it('rejects scheduling when the medical service is in WAITING_PERIOD', async () => {
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
+      id: 'cp-1',
+      affiliationDate: yesterday,
+      person: { id: 'person-1', name: 'Carlos Gómez' },
+      contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
+      plan: { id: 'plan-1', name: 'Plan Oro', profitFactor: 2.0 },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      isActive: true,
+      defaultMedicalServiceId: 'srv-cardio',
+    });
+    getMockRepo('MedicalService').findOne.mockResolvedValue({
+      id: 'srv-cardio',
+      name: 'Consulta Cardiología',
+      categoryId: 'cat-1',
+      cost: 30,
+    });
+    getMockRepo('PlanService').findOne.mockResolvedValue({
+      id: 'ps-1',
+      waitingPeriodDays: 60,
+    });
+    getMockRepo('ContractPersonExclusion').find.mockResolvedValue([]);
+
+    await expect(
+      service.scheduleConsultation({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        doctorId: 'doc-1',
+        scheduledAt: '2026-11-16T08:00:00-04:00',
+      }),
+    ).rejects.toThrow('período de carencia');
+  });
+
+  it('rejects scheduling when the medical service is NOT_IN_PLAN', async () => {
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
+      id: 'cp-1',
+      affiliationDate: new Date('2025-01-01'),
+      person: { id: 'person-1', name: 'Carlos Gómez' },
+      contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
+      plan: { id: 'plan-1', name: 'Plan Básico', profitFactor: 2.0 },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      isActive: true,
+      defaultMedicalServiceId: 'srv-vip',
+    });
+    getMockRepo('MedicalService').findOne.mockResolvedValue({
+      id: 'srv-vip',
+      name: 'Consulta Neurología',
+      categoryId: 'cat-1',
+      cost: 50,
+    });
+    getMockRepo('PlanService').findOne.mockResolvedValue(null);
+
+    await expect(
+      service.scheduleConsultation({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        doctorId: 'doc-1',
+        scheduledAt: '2026-11-16T08:00:00-04:00',
+      }),
+    ).rejects.toThrow('no se encuentra incluido en el plan');
+  });
+
+  it('allows scheduling when the medical service is COVERED', async () => {
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
+      id: 'cp-1',
+      affiliationDate: new Date('2025-01-01'),
+      person: { id: 'person-1', name: 'Carlos Gómez' },
+      contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
+      plan: { id: 'plan-1', name: 'Plan Platino', profitFactor: 2.0 },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      firstName: 'María',
+      lastName: 'Rojas',
+      specialty: 'Cardiología',
+      isActive: true,
+      defaultMedicalServiceId: 'srv-cardio',
+    });
+    getMockRepo('MedicalService').findOne.mockResolvedValue({
+      id: 'srv-cardio',
+      name: 'Consulta Cardiología',
+      categoryId: 'cat-1',
+      cost: 25,
+      salePrice: 50,
+    });
+    getMockRepo('PlanService').findOne.mockResolvedValue({
+      id: 'ps-1',
+      waitingPeriodDays: 30,
+    });
+    getMockRepo('ContractPersonExclusion').find.mockResolvedValue([]);
+
+    const created = await service.scheduleConsultation({
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+      scheduledAt: '2026-11-16T08:00:00-04:00',
+    });
+
+    expect(created.status).toBe(EventualityStatus.SCHEDULED);
+    expect(created.totalCost).toBe(25);
   });
 });

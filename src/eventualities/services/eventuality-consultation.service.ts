@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { DateTime } from 'luxon';
 import { CARACAS_ZONE } from '../../common/utils/date.util';
 import { Transactional } from '../../common/decorators/transactional.decorator';
@@ -10,15 +10,16 @@ import {
 } from '../../common/exceptions/domain-exceptions';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { EventualityMedicalReport } from '../entities/eventuality-medical-report.entity';
+import { EventualityServiceRequest } from '../entities/eventuality-service-request.entity';
 import { Doctor } from '../../doctors/entities/doctor.entity';
 import { User } from '../../users/entities/user.entity';
-import { MedicalService } from '../../plans/entities/medical-service.entity';
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
 import { generateClaimNumber } from '../helpers/claim-number-generator.helper';
+import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import {
   createConsultationInitialArtifacts,
   queryDoctorConsultationsCalendar,
@@ -51,12 +52,14 @@ export class EventualityConsultationService {
       );
     }
 
-    const appliedFactor = cp.plan?.profitFactor
-      ? Number(cp.plan.profitFactor)
+    const effectivePlan = cp.plan ?? cp.person?.plan;
+    const appliedFactor = effectivePlan?.profitFactor
+      ? Number(effectivePlan.profitFactor)
       : await this.systemSettingsService.getNumeric('DEFAULT_SERVICE_PRICE_FACTOR', 2.0);
     const { estimatedCost, lockedAmount, preloadItem } = await this.resolveCostAndLock(
       em,
       dto,
+      cp,
       doctor,
       appliedFactor,
       period.id,
@@ -178,7 +181,7 @@ export class EventualityConsultationService {
   private async validateActiveAffiliation(em: EntityManager, cpId: string, personId: string) {
     const cp = await em.getRepository(ContractPerson).findOne({
       where: { id: cpId },
-      relations: { contract: true, plan: true, person: true },
+      relations: { contract: true, plan: true, person: { plan: true } },
     });
     if (!cp) throw new EntityNotFoundException('Afiliación contractual', cpId);
     if (cp.person?.id !== personId) {
@@ -243,15 +246,29 @@ export class EventualityConsultationService {
   private async resolveCostAndLock(
     em: EntityManager,
     dto: ScheduleConsultationDto,
+    cp: ContractPerson,
     doctor: Doctor,
     appliedFactor: number,
     periodId: string,
     remainingCoverage: number,
   ) {
     const srvId = dto.medicalServiceId || doctor.defaultMedicalServiceId || null;
-    const srv = srvId
-      ? await em.getRepository(MedicalService).findOne({ where: { id: srvId } })
-      : null;
+    const srv = srvId ? await assertServiceCoveredForAffiliation(em, cp, srvId) : null;
+    if (dto.serviceRequestIds?.length) {
+      const reqs = await em
+        .getRepository(EventualityServiceRequest)
+        .findBy({ id: In(dto.serviceRequestIds) });
+      const extraIds = Array.from(
+        new Set(
+          reqs
+            .map((r) => r.medicalServiceId)
+            .filter((id): id is string => Boolean(id) && id !== srvId),
+        ),
+      );
+      for (const extraId of extraIds) {
+        await assertServiceCoveredForAffiliation(em, cp, extraId);
+      }
+    }
     const estimatedCost =
       dto.estimatedCost !== undefined
         ? Number(dto.estimatedCost)

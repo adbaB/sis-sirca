@@ -8,6 +8,7 @@ import {
   ParseEnumPipe,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { RequirePermissions } from '../../auth/decorators';
 import { CreatePersonDto } from '../dto/create-person.dto';
@@ -48,9 +49,23 @@ export class PersonsController {
   }
 
   @Get(':id/benefits')
-  @RequirePermissions('read:persons', 'read:contracts')
-  getPersonBenefits(@Param('id', ParseUUIDPipe) id: string) {
-    return this.personBenefitsService.getPersonBenefits(id);
+  @RequirePermissions(
+    'read:persons',
+    'read:contracts',
+    'read:eventualities',
+    'create:eventualities',
+    'create:advisor-payments',
+    'attend:aps',
+    'attend:consultations',
+    'audit:medical',
+  )
+  getPersonBenefits(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('contractPersonId', new ParseUUIDPipe({ optional: true })) contractPersonId?: string,
+  ) {
+    return contractPersonId
+      ? this.personBenefitsService.getPersonBenefits(id, contractPersonId)
+      : this.personBenefitsService.getPersonBenefits(id);
   }
 
   @Get(':id')
