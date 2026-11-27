@@ -1,8 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import type { Response } from 'express';
 import { EventualitiesController } from './eventualities.controller';
 import { EventualitiesService } from '../services/eventualities.service';
-import { EventualityPdfService } from '../services/eventuality-pdf.service';
 import { EventualityStatisticsService } from '../services/eventuality-statistics.service';
 import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 
@@ -15,19 +13,10 @@ describe('EventualitiesController', () => {
     uploadMedicalReport: ReturnType<typeof vi.fn>;
     getMedicalReport: ReturnType<typeof vi.fn>;
     updateMedicalReportData: ReturnType<typeof vi.fn>;
-    processConsumptionFile: ReturnType<typeof vi.fn>;
-    getExtractionDetails: ReturnType<typeof vi.fn>;
-    updateExtractionDetails: ReturnType<typeof vi.fn>;
-    recalculateConsumptionByDate: ReturnType<typeof vi.fn>;
-    addProviderInvoice: ReturnType<typeof vi.fn>;
-    finalizeEmergency: ReturnType<typeof vi.fn>;
     getConsumptionAlertConfig: ReturnType<typeof vi.fn>;
     updateConsumptionAlertConfig: ReturnType<typeof vi.fn>;
     approveEmergency: ReturnType<typeof vi.fn>;
     rejectEmergency: ReturnType<typeof vi.fn>;
-  };
-  let pdfService: {
-    generateVoucherPdf: ReturnType<typeof vi.fn>;
   };
   let statsService: {
     getDailyCreatedStats: ReturnType<typeof vi.fn>;
@@ -41,19 +30,10 @@ describe('EventualitiesController', () => {
       uploadMedicalReport: vi.fn(),
       getMedicalReport: vi.fn(),
       updateMedicalReportData: vi.fn(),
-      processConsumptionFile: vi.fn(),
-      getExtractionDetails: vi.fn(),
-      updateExtractionDetails: vi.fn(),
-      recalculateConsumptionByDate: vi.fn(),
-      addProviderInvoice: vi.fn(),
-      finalizeEmergency: vi.fn(),
       getConsumptionAlertConfig: vi.fn(),
       updateConsumptionAlertConfig: vi.fn(),
       approveEmergency: vi.fn(),
       rejectEmergency: vi.fn(),
-    };
-    pdfService = {
-      generateVoucherPdf: vi.fn(),
     };
     statsService = {
       getDailyCreatedStats: vi.fn(),
@@ -62,18 +42,8 @@ describe('EventualitiesController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [EventualitiesController],
       providers: [
-        {
-          provide: EventualitiesService,
-          useValue: service,
-        },
-        {
-          provide: EventualityPdfService,
-          useValue: pdfService,
-        },
-        {
-          provide: EventualityStatisticsService,
-          useValue: statsService,
-        },
+        { provide: EventualitiesService, useValue: service },
+        { provide: EventualityStatisticsService, useValue: statsService },
       ],
     }).compile();
 
@@ -133,10 +103,7 @@ describe('EventualitiesController', () => {
     });
 
     it('should reject an emergency', async () => {
-      const mockRejected = {
-        id: 'ev-2',
-        status: EventualityStatus.REJECTED,
-      };
+      const mockRejected = { id: 'ev-2', status: EventualityStatus.REJECTED };
       service.rejectEmergency.mockResolvedValueOnce(mockRejected);
 
       const result = await controller.rejectEmergency(
@@ -173,46 +140,9 @@ describe('EventualitiesController', () => {
     });
   });
 
-  describe('downloadVoucherPdf', () => {
-    it('should stream PDF buffer with inline disposition and correct headers', async () => {
-      const mockBuffer = Buffer.from('%PDF-1.4 test');
-      pdfService.generateVoucherPdf.mockResolvedValueOnce({
-        pdfBuffer: mockBuffer,
-        filename: 'comprobante-eventualidad-20261015001.pdf',
-      });
-
-      const res = {
-        set: vi.fn(),
-        end: vi.fn(),
-      } as unknown as Response;
-
-      await controller.downloadVoucherPdf('20261015001', res);
-
-      expect(pdfService.generateVoucherPdf).toHaveBeenCalledWith('20261015001');
-      expect(res.set).toHaveBeenCalledWith({
-        'Content-Type': 'application/pdf',
-        'Content-Disposition': 'inline; filename="comprobante-eventualidad-20261015001.pdf"',
-        'Content-Length': mockBuffer.length,
-      });
-      expect(res.end).toHaveBeenCalledWith(mockBuffer);
-    });
-  });
-
   describe('getDailyStats', () => {
     it('should delegate getDailyStats to eventualityStatisticsService', async () => {
-      const mockResult = {
-        period: {
-          startDate: '2026-09-25',
-          endDate: '2026-10-24',
-          month: 10,
-          year: 2026,
-          monthLabel: 'Octubre 2026',
-        },
-        totalCount: 5,
-        dailyAverage: 0.2,
-        peakDay: { date: '2026-10-01', label: '1 oct', count: 3 },
-        days: [],
-      };
+      const mockResult = { totalCount: 5, days: [] };
       statsService.getDailyCreatedStats.mockResolvedValueOnce(mockResult);
 
       const result = await controller.getDailyStats({ month: 10, year: 2026 });
@@ -223,12 +153,7 @@ describe('EventualitiesController', () => {
 
   describe('medical-report endpoints', () => {
     it('should delegate getMedicalReport to service', async () => {
-      const mockReport = {
-        id: 'emr-1',
-        eventualityId: 'ev-1',
-        status: 'EXTRACTED',
-        doctorFullName: 'Dr. Juan Pérez',
-      };
+      const mockReport = { id: 'emr-1', eventualityId: 'ev-1', status: 'EXTRACTED' };
       service.getMedicalReport.mockResolvedValueOnce(mockReport);
 
       const result = await controller.getMedicalReport('ev-1');
@@ -236,42 +161,24 @@ describe('EventualitiesController', () => {
       expect(service.getMedicalReport).toHaveBeenCalledWith('ev-1');
     });
 
-    it('should delegate updateMedicalReportData to service', async () => {
-      const dto = {
-        doctorComezu: '54321',
-        dischargeDiagnosis: 'Alta médica',
-      };
-      const mockUpdated = {
-        id: 'emr-1',
-        eventualityId: 'ev-1',
-        status: 'EDITED',
-        ...dto,
-      };
-      service.updateMedicalReportData.mockResolvedValueOnce(mockUpdated);
+    it('should delegate updateMedicalReportData and uploadMedicalReport with userId', async () => {
+      const dto = { doctorComezu: '54321', dischargeDiagnosis: 'Alta médica' };
+      service.updateMedicalReportData.mockResolvedValueOnce({ id: 'emr-1', ...dto });
+      service.uploadMedicalReport.mockResolvedValueOnce({ id: 'ev-1' });
 
-      const result = await controller.updateMedicalReportData('ev-1', dto);
-      expect(result).toEqual(mockUpdated);
-      expect(service.updateMedicalReportData).toHaveBeenCalledWith('ev-1', dto);
-    });
-  });
+      await controller.updateMedicalReportData('ev-1', dto);
+      expect(service.updateMedicalReportData).toHaveBeenCalledWith('ev-1', dto, undefined);
 
-  describe('recalculateConsumptionByDate', () => {
-    it('should delegate recalculateConsumptionByDate to service', async () => {
-      const dto = { exchangeRateDate: '2026-10-21' };
-      const mockRecalculated = {
-        items: [],
-        totals: {
-          detectedCurrency: 'Bs',
-          exchangeRateDate: '2026-10-21',
-          appliedExchangeRate: 52.5,
-          totalCosto: 30,
-        },
-      };
-      service.recalculateConsumptionByDate.mockResolvedValueOnce(mockRecalculated);
-
-      const result = await controller.recalculateConsumptionByDate('ev-1', dto);
-      expect(result).toEqual(mockRecalculated);
-      expect(service.recalculateConsumptionByDate).toHaveBeenCalledWith('ev-1', '2026-10-21');
+      await controller.uploadMedicalReport('ev-1', { medicalReportNotes: 'nota' }, undefined, {
+        userId: 'doc-user-1',
+        roleId: 'role-1',
+      });
+      expect(service.uploadMedicalReport).toHaveBeenCalledWith(
+        'ev-1',
+        { medicalReportNotes: 'nota' },
+        undefined,
+        'doc-user-1',
+      );
     });
   });
 });

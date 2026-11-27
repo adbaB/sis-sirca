@@ -1,4 +1,6 @@
+import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsNotEmpty,
   IsNumber,
@@ -44,5 +46,14 @@ export class CreateApsDto {
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID de la eventualidad padre debe ser un UUID válido.' })
-  parentEventualityId?: string;
+  readonly parentEventualityId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  readonly overrideFrequencyLimit?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  readonly frequencyOverrideReason?: string;
 }

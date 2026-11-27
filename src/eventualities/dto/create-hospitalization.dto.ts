@@ -29,6 +29,10 @@ export class CreateHospitalizationDto {
   readonly doctorId?: string;
 
   @IsOptional()
+  @IsUUID('4', { message: 'El ID del servicio médico debe ser un UUID válido.' })
+  readonly medicalServiceId?: string;
+
+  @IsOptional()
   @IsUUID('4', { message: 'El ID de la eventualidad padre debe ser un UUID válido.' })
   readonly parentEventualityId?: string;
 

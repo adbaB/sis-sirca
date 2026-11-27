@@ -22,6 +22,7 @@ import type { EventualityProviderInvoice } from './eventuality-provider-invoice.
 import type { EventualityTreatmentItem } from './eventuality-treatment-item.entity';
 import type { EventualityServiceRequest } from './eventuality-service-request.entity';
 import type { Doctor } from '../../doctors/entities/doctor.entity';
+import type { MedicalService } from '../../plans/entities/medical-service.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 
 export enum EventualityType {
@@ -123,6 +124,17 @@ export class Eventuality {
   @ManyToOne('Doctor', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'doctor_id', foreignKeyConstraintName: 'FK_eventualities_doctor' })
   doctor?: Doctor | null;
+
+  @Index('IDX_eventualities_medical_service_id')
+  @Column({ type: 'uuid', name: 'medical_service_id', nullable: true })
+  medicalServiceId?: string | null;
+
+  @ManyToOne('MedicalService', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'medical_service_id',
+    foreignKeyConstraintName: 'FK_eventualities_medical_service',
+  })
+  medicalService?: MedicalService | null;
 
   @Column({ type: 'text', name: 'clinic_name', nullable: true })
   clinicName?: string | null;

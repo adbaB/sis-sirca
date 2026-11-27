@@ -26,6 +26,7 @@ export interface PreloadConsultationItem {
   readonly name: string;
   readonly cost: number;
   readonly salePrice: number;
+  readonly medicalServiceId?: string | null;
 }
 
 export async function createConsultationInitialArtifacts(
@@ -59,6 +60,7 @@ export async function createConsultationInitialArtifacts(
     await detailRepo.save(
       detailRepo.create({
         eventualityId: saved.id,
+        medicalServiceId: preloadItem.medicalServiceId ?? null,
         category: ConsumptionCategory.SERVICIO,
         itemName: preloadItem.name,
         quantity: 1,

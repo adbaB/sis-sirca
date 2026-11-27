@@ -65,3 +65,13 @@ export function calculateCoverageCapAndExcess(
     shouldTriggerAlert,
   };
 }
+
+export interface HospitalizationEligibilityWarning {
+  readonly code:
+    | 'EXCLUSION'
+    | 'REACTIVATION_WAITING_PERIOD'
+    | 'SERVICE_NOT_IN_PLAN'
+    | 'SERVICE_EXCLUDED'
+    | 'SERVICE_WAITING_PERIOD';
+  readonly message: string;
+}

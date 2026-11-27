@@ -14,7 +14,7 @@ export class EventualityConsultationController {
   constructor(private readonly consultationService: EventualityConsultationService) {}
 
   @Post('consultations')
-  @RequirePermissions('create:eventualities', 'create:advisor-payments', 'read:contracts')
+  @RequirePermissions('create:eventualities', 'create:advisor-payments')
   async scheduleConsultation(@Body() dto: ScheduleConsultationDto) {
     return this.consultationService.scheduleConsultation(dto);
   }

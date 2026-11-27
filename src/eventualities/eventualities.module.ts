@@ -19,12 +19,18 @@ import { Cie10Module } from '../cie10/cie10.module';
 import { EventualitiesController } from './controllers/eventualities.controller';
 import { EventualityHospitalizationController } from './controllers/eventuality-hospitalization.controller';
 import { EventualityConsultationController } from './controllers/eventuality-consultation.controller';
+import { EventualityPdfController } from './controllers/eventuality-pdf.controller';
+import { EventualityConsumptionController } from './controllers/eventuality-consumption.controller';
 import { EventualitiesService } from './services/eventualities.service';
 import { EventualityHospitalizationService } from './services/eventuality-hospitalization.service';
 import { EventualityConsultationService } from './services/eventuality-consultation.service';
 import { EventualityOcrService } from './services/eventuality-ocr.service';
 import { EventualityPdfService } from './services/eventuality-pdf.service';
 import { EventualityStatisticsService } from './services/eventuality-statistics.service';
+import { ServiceFrequencyService } from './services/service-frequency.service';
+import { EventualityFinalizationService } from './services/eventuality-finalization.service';
+import { EventualityStudyService } from './services/eventuality-study.service';
+import { EventualityClinicalAttentionService } from './services/eventuality-clinical-attention.service';
 import { PdfModule } from '../pdf/pdf.module';
 import { ChatbotModule } from '../chatbot/chatbot.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
@@ -57,6 +63,8 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualitiesController,
     EventualityHospitalizationController,
     EventualityConsultationController,
+    EventualityPdfController,
+    EventualityConsumptionController,
   ],
   providers: [
     EventualitiesService,
@@ -65,6 +73,10 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualityOcrService,
     EventualityPdfService,
     EventualityStatisticsService,
+    ServiceFrequencyService,
+    EventualityFinalizationService,
+    EventualityStudyService,
+    EventualityClinicalAttentionService,
   ],
   exports: [
     EventualitiesService,
@@ -73,6 +85,10 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualityOcrService,
     EventualityPdfService,
     EventualityStatisticsService,
+    ServiceFrequencyService,
+    EventualityFinalizationService,
+    EventualityStudyService,
+    EventualityClinicalAttentionService,
     TypeOrmModule,
   ],
 })

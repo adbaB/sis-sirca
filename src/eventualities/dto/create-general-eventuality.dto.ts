@@ -1,4 +1,7 @@
+import { Transform } from 'class-transformer';
 import {
+  IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsNotEmpty,
@@ -10,14 +13,17 @@ import {
 } from 'class-validator';
 import { EventualityType } from '../entities/eventuality.entity';
 
+const trimValue = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 export class CreateGeneralEventualityDto {
   @IsNotEmpty({ message: 'El ID de la persona es obligatorio.' })
   @IsUUID('4', { message: 'El ID de la persona debe ser un UUID válido.' })
-  personId: string;
+  readonly personId: string;
 
   @IsNotEmpty({ message: 'El ID de la afiliación contractual es obligatorio.' })
   @IsUUID('4', { message: 'El ID de la afiliación debe ser un UUID válido.' })
-  contractPersonId: string;
+  readonly contractPersonId: string;
 
   @IsNotEmpty({ message: 'El tipo de eventualidad es obligatorio.' })
   @IsIn(
@@ -30,34 +36,50 @@ export class CreateGeneralEventualityDto {
     ],
     { message: 'Tipo de eventualidad no válido.' },
   )
-  type: EventualityType;
+  readonly type: EventualityType;
 
   @IsOptional()
   @IsString()
-  clinicName?: string;
+  @Transform(trimValue)
+  readonly clinicName?: string;
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID del médico debe ser un UUID válido.' })
-  doctorId?: string;
+  readonly doctorId?: string;
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID del servicio médico debe ser un UUID válido.' })
   readonly medicalServiceId?: string;
 
   @IsOptional()
+  @IsArray()
+  @IsUUID('4', { each: true, message: 'Cada ID de servicio médico debe ser un UUID válido.' })
+  readonly medicalServiceIds?: string[];
+
+  @IsOptional()
   @IsDateString({}, { message: 'La fecha de admisión debe ser una cadena ISO 8601 válida.' })
-  admissionDate?: string;
+  readonly admissionDate?: string;
 
   @IsOptional()
   @IsNumber({}, { message: 'El costo estimado debe ser un número.' })
   @Min(0, { message: 'El costo estimado no puede ser negativo.' })
-  estimatedCost?: number;
+  readonly estimatedCost?: number;
 
   @IsOptional()
   @IsString()
-  notes?: string;
+  @Transform(trimValue)
+  readonly notes?: string;
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID de la eventualidad padre debe ser un UUID válido.' })
-  parentEventualityId?: string;
+  readonly parentEventualityId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  readonly overrideFrequencyLimit?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Transform(trimValue)
+  readonly frequencyOverrideReason?: string;
 }

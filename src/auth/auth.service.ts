@@ -2,8 +2,10 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { UsersService } from '../users/users.service';
+import type { User } from '../users/entities/user.entity';
 import { LoginDto } from './dto/login.dto';
 import type { JwtPayload } from './guards';
+import { EntityNotFoundException } from '../common/exceptions/domain-exceptions';
 
 @Injectable()
 export class AuthService {
@@ -44,25 +46,52 @@ export class AuthService {
 
     const accessToken = await this.jwtService.signAsync(payload);
 
-    // 5. Extraer lista plana de permisos desde la BD
+    return {
+      accessToken,
+      user: this.buildUserSummary(user),
+    };
+  }
+
+  /**
+   * Consulta el perfil autenticado actual en base de datos incluyendo su rol
+   * y permisos vigentes para mantener sincronizada la sesión del cliente.
+   */
+  async getAuthenticatedProfile(userId: string) {
+    if (!userId) {
+      throw new UnauthorizedException('Sesión no autenticada.');
+    }
+
+    const user = await this.usersService.findOne(userId);
+    if (!user) {
+      throw new EntityNotFoundException('Usuario', userId);
+    }
+
+    if (!user.isActive) {
+      throw new UnauthorizedException('La cuenta del usuario está inactiva.');
+    }
+
+    return {
+      userId: user.id,
+      ...this.buildUserSummary(user),
+    };
+  }
+
+  private buildUserSummary(user: User) {
     const permissions = user.role?.permissions?.map((p) => p.name) ?? [];
 
     return {
-      accessToken,
-      user: {
-        id: user.id,
-        email: user.email,
-        isActive: user.isActive,
-        advisorId: user.advisorId ?? null,
-        doctorId: user.doctorId ?? null,
-        role: user.role
-          ? {
-              id: user.role.id,
-              name: user.role.name,
-            }
-          : null,
-        permissions,
-      },
+      id: user.id,
+      email: user.email,
+      isActive: user.isActive,
+      advisorId: user.advisorId ?? null,
+      doctorId: user.doctorId ?? null,
+      role: user.role
+        ? {
+            id: user.role.id,
+            name: user.role.name,
+          }
+        : null,
+      permissions,
     };
   }
 }

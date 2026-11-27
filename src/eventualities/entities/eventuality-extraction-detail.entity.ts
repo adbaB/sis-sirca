@@ -10,6 +10,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import type { Eventuality } from './eventuality.entity';
+import type { MedicalService } from '../../plans/entities/medical-service.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 
 export enum ConsumptionCategory {
@@ -47,6 +48,17 @@ export class EventualityExtractionDetail {
 
   @Column({ type: 'uuid', name: 'eventuality_id' })
   eventualityId: string;
+
+  @Index('IDX_eed_medical_service_id')
+  @Column({ type: 'uuid', name: 'medical_service_id', nullable: true })
+  medicalServiceId?: string | null;
+
+  @ManyToOne('MedicalService', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'medical_service_id',
+    foreignKeyConstraintName: 'FK_eed_medical_service',
+  })
+  medicalService?: MedicalService | null;
 
   @Column({ type: 'varchar', length: 30 })
   category: ConsumptionCategory;

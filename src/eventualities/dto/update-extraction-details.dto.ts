@@ -1,4 +1,4 @@
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsDateString,
@@ -8,6 +8,7 @@ import {
   IsString,
   IsUUID,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import {
@@ -15,48 +16,71 @@ import {
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
 
+const trimValue = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 export class UpdateExtractionItemDto {
   @IsOptional()
   @IsUUID()
-  id?: string;
+  readonly id?: string;
 
   @IsString()
-  itemName: string;
+  @Transform(trimValue)
+  readonly itemName: string;
 
   @IsNumber()
   @Min(0.001)
-  quantity: number;
+  readonly quantity: number;
 
   @IsOptional()
   @IsNumber()
   @Min(0)
-  unitCost?: number;
+  readonly unitCost?: number;
 
   @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
   @IsNumber()
   @Min(0)
-  unitCostBs?: number | null;
+  readonly unitCostBs?: number | null;
 
   @IsEnum(ConsumptionCategory)
-  category: ConsumptionCategory;
+  readonly category: ConsumptionCategory;
 
   @IsOptional()
   @IsEnum(ExtractionStatus)
-  status?: ExtractionStatus;
+  readonly status?: ExtractionStatus;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
+  @IsDateString()
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : trimValue({ value })))
+  readonly cutoffDate?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined)
+  @IsString()
+  @Transform(trimValue)
+  readonly sourceFileUrl?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
+  @IsUUID('4')
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
+  readonly medicalServiceId?: string | null;
 }
 
 export class UpdateExtractionDetailsDto {
   @IsOptional()
   @IsDateString()
-  exchangeRateDate?: string;
+  readonly exchangeRateDate?: string;
 
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => UpdateExtractionItemDto)
-  items: UpdateExtractionItemDto[];
+  readonly items: UpdateExtractionItemDto[];
 }
 
 export class RecalculateConsumptionRateDto {
   @IsDateString()
-  exchangeRateDate: string;
+  readonly exchangeRateDate: string;
 }

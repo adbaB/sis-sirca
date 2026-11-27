@@ -21,6 +21,8 @@ import { CurrentUser, RequirePermissions } from '../auth/decorators';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
 import { UpdateDoctorScheduleDto } from './dto/update-doctor-schedule.dto';
+import { UpdateMyDoctorProfileDto } from './dto/update-my-doctor-profile.dto';
+import { InvalidDomainOperationException } from '../common/exceptions/domain-exceptions';
 
 @UseGuards(AuthGuard)
 @Controller('doctors')
@@ -37,8 +39,12 @@ export class DoctorsController {
   }
 
   @Put('me')
-  async updateMyProfile(@CurrentUser() user?: JwtPayload, @Body() dto?: Partial<CreateDoctorDto>) {
+  @RequirePermissions('attend:aps', 'attend:consultations', 'audit:medical')
+  async updateMyProfile(@CurrentUser() user?: JwtPayload, @Body() dto?: UpdateMyDoctorProfileDto) {
     const userId = user?.userId;
+    if (!userId) {
+      throw new InvalidDomainOperationException('Usuario no autenticado.');
+    }
     const existing = await this.doctorsService.findDoctorByUserId(userId);
     if (existing?.isMedicalAuditor) {
       throw new ForbiddenException(
@@ -49,6 +55,7 @@ export class DoctorsController {
   }
 
   @Post('me/signature')
+  @RequirePermissions('attend:aps', 'attend:consultations', 'audit:medical')
   @UseInterceptors(FileInterceptor('file'))
   async uploadMySignature(
     @CurrentUser() user?: JwtPayload,
@@ -56,9 +63,14 @@ export class DoctorsController {
     @Body('base64') base64?: string,
   ) {
     const userId = user?.userId;
+    if (!userId) {
+      throw new InvalidDomainOperationException('Usuario no autenticado.');
+    }
     const doctor = await this.doctorsService.findDoctorByUserId(userId);
     if (!doctor) {
-      throw new Error('Primero debes completar tu perfil médico para guardar tu firma digital.');
+      throw new InvalidDomainOperationException(
+        'Primero debes completar tu perfil médico para guardar tu firma digital.',
+      );
     }
     if (doctor.isMedicalAuditor) {
       throw new ForbiddenException(
@@ -76,7 +88,9 @@ export class DoctorsController {
       return { digitalSignatureUrl: url };
     }
 
-    throw new Error('Debe proporcionar un archivo de imagen o una firma en base64.');
+    throw new InvalidDomainOperationException(
+      'Debe proporcionar un archivo de imagen o una firma en base64.',
+    );
   }
 
   @Get()
@@ -154,6 +168,8 @@ export class DoctorsController {
       return { digitalSignatureUrl: url };
     }
 
-    throw new Error('Debe proporcionar un archivo de imagen o una firma en base64.');
+    throw new InvalidDomainOperationException(
+      'Debe proporcionar un archivo de imagen o una firma en base64.',
+    );
   }
 }

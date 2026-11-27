@@ -1,0 +1,400 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DataSource } from 'typeorm';
+import { AwsService } from '../../aws/aws.service';
+import {
+  InvalidDomainOperationException,
+  UnauthorizedDomainException,
+} from '../../common/exceptions/domain-exceptions';
+import { Doctor } from '../../doctors/entities/doctor.entity';
+import { User } from '../../users/entities/user.entity';
+import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
+import { EventualityExtractionDetail } from '../entities/eventuality-extraction-detail.entity';
+import {
+  EventualityMedicalReport,
+  MedicalReportExtractionStatus,
+} from '../entities/eventuality-medical-report.entity';
+import {
+  EventualityServiceRequest,
+  ServiceRequestStatus,
+  ServiceRequestType,
+} from '../entities/eventuality-service-request.entity';
+import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
+import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
+import { EventualityOcrService } from './eventuality-ocr.service';
+
+describe('EventualityClinicalAttentionService', () => {
+  let service: EventualityClinicalAttentionService;
+  let repos: Map<unknown, Record<string, ReturnType<typeof vi.fn>>>;
+  let mockDataSource: Partial<DataSource>;
+  let mockAwsService: Partial<AwsService>;
+  let mockOcrService: Partial<EventualityOcrService>;
+
+  beforeEach(() => {
+    repos = new Map();
+    const getRepo = (entity: unknown) => {
+      if (!repos.has(entity)) {
+        repos.set(entity, {
+          findOne: vi.fn(),
+          find: vi.fn().mockResolvedValue([]),
+          count: vi.fn().mockResolvedValue(0),
+          create: vi.fn((d: Record<string, unknown>) => ({ id: 'new-1', ...d })),
+          save: vi.fn(async (d: Record<string, unknown>) => d),
+          delete: vi.fn().mockResolvedValue({ affected: 0 }),
+        });
+      }
+      return repos.get(entity)!;
+    };
+
+    const mockManager = { getRepository: vi.fn(getRepo) };
+    mockDataSource = {
+      manager: mockManager as unknown as DataSource['manager'],
+      getRepository: mockManager.getRepository as unknown as DataSource['getRepository'],
+      createQueryRunner: vi.fn().mockReturnValue({
+        connect: vi.fn(),
+        startTransaction: vi.fn(),
+        commitTransaction: vi.fn(),
+        rollbackTransaction: vi.fn(),
+        release: vi.fn(),
+        isTransactionActive: false,
+        manager: mockManager,
+      }),
+    };
+
+    mockAwsService = {
+      uploadFile: vi.fn().mockResolvedValue('https://s3.amazonaws.com/report.pdf'),
+    };
+
+    mockOcrService = {
+      extractMedicalReportData: vi.fn().mockResolvedValue({
+        reportType: 'Informe',
+        company: 'Clínica',
+        doctorFullName: 'Dr. Prueba',
+        doctorIdentityCard: 'V-123',
+        doctorMs: '111',
+        doctorComezu: '222',
+        doctorSpecialty: 'Medicina',
+        admissionDiagnosis: 'Dx1',
+        medicalReport: 'Texto',
+        dischargeDiagnosis: 'Dx2',
+        reportDate: '2026-11-26',
+        reportTime: '10:00',
+      }),
+    };
+
+    service = new EventualityClinicalAttentionService(
+      mockDataSource as DataSource,
+      mockAwsService as AwsService,
+      mockOcrService as EventualityOcrService,
+    );
+  });
+
+  it('saveApsConsultation replaces only PENDING service requests, preserves CONVERTED, and avoids duplicates', async () => {
+    const evt = {
+      id: 'evt-aps-1',
+      type: EventualityType.APS,
+      status: EventualityStatus.DOCTOR_QUEUE,
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(User, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'user-doc',
+        doctorId: 'doc-1',
+        doctor: { isMedicalAuditor: false },
+        role: { permissions: [{ name: 'attend:aps' }] },
+      }),
+    });
+    repos.set(Doctor, {
+      findOne: vi.fn().mockResolvedValue({ id: 'doc-1', firstName: 'A', lastName: 'B' }),
+    });
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(EventualityTreatmentItem, { delete: vi.fn() });
+
+    const srDelete = vi.fn().mockResolvedValue({ affected: 1 });
+    const srSave = vi.fn(async (d) => d);
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'sr-conv-1',
+          status: ServiceRequestStatus.CONVERTED,
+          requestType: ServiceRequestType.LABORATORY,
+          medicalServiceId: 'srv-lab',
+          serviceName: 'Perfil 20',
+        },
+        {
+          id: 'sr-pend-old',
+          status: ServiceRequestStatus.PENDING,
+          requestType: ServiceRequestType.IMAGING,
+          serviceName: 'Rx vieja',
+        },
+      ]),
+      delete: srDelete,
+      create: vi.fn((d) => d),
+      save: srSave,
+    });
+
+    await service.saveApsConsultation(
+      'evt-aps-1',
+      {
+        serviceRequests: [
+          {
+            id: 'sr-conv-1',
+            requestType: ServiceRequestType.LABORATORY,
+            medicalServiceId: 'srv-lab',
+            serviceName: 'Perfil 20',
+          },
+          {
+            requestType: ServiceRequestType.SPECIAL_STUDY,
+            medicalServiceId: 'srv-eco',
+            serviceName: 'Eco Abdominal',
+          },
+        ],
+      },
+      'user-doc',
+    );
+
+    expect(srDelete).toHaveBeenCalledWith({
+      eventualityId: 'evt-aps-1',
+      status: ServiceRequestStatus.PENDING,
+    });
+    expect(srSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        serviceName: 'Eco Abdominal',
+        status: ServiceRequestStatus.PENDING,
+      }),
+    ]);
+  });
+
+  it('sets reportType dynamically for CONSULTATION vs APS on completeConsultation', async () => {
+    const setupForType = (type: EventualityType) => {
+      repos.set(Eventuality, {
+        findOne: vi.fn().mockResolvedValue({
+          id: `evt-${type}`,
+          type,
+          status:
+            type === EventualityType.CONSULTATION
+              ? EventualityStatus.SCHEDULED
+              : EventualityStatus.DOCTOR_QUEUE,
+          personId: 'person-1',
+          contractPersonId: 'cp-1',
+          doctorId: 'doc-1',
+        }),
+        save: vi.fn(async (d) => d),
+      });
+      repos.set(User, {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'user-doc',
+          doctorId: 'doc-1',
+          doctor: { isMedicalAuditor: false },
+          role: { permissions: [{ name: 'attend:consultations' }, { name: 'attend:aps' }] },
+        }),
+      });
+      repos.set(Doctor, {
+        findOne: vi.fn().mockResolvedValue({ id: 'doc-1', firstName: 'Ana', lastName: 'Roa' }),
+      });
+      const reportSave = vi.fn(async (d) => d);
+      repos.set(EventualityMedicalReport, {
+        findOne: vi.fn().mockResolvedValue(null),
+        create: vi.fn((d) => d),
+        save: reportSave,
+      });
+      return reportSave;
+    };
+
+    const reportSaveConsult = setupForType(EventualityType.CONSULTATION);
+    await service.saveApsConsultation(
+      'evt-CONSULTATION',
+      { completeConsultation: true },
+      'user-doc',
+    );
+    expect(reportSaveConsult).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reportType: 'INFORME DE CONSULTA MÉDICA ESPECIALIZADA',
+        status: MedicalReportExtractionStatus.EXTRACTED,
+      }),
+    );
+
+    const reportSaveAps = setupForType(EventualityType.APS);
+    await service.saveApsConsultation('evt-APS', { completeConsultation: true }, 'user-doc');
+    expect(reportSaveAps).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reportType: 'INFORME DE ATENCIÓN PRIMARIA EN SALUD (APS)',
+      }),
+    );
+  });
+
+  it('enforces Medico Consultas ownership on saveApsConsultation and uploadMedicalReport', async () => {
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-other',
+        type: EventualityType.CONSULTATION,
+        status: EventualityStatus.SCHEDULED,
+        doctorId: 'doc-2',
+      }),
+    });
+    repos.set(User, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'user-consultas',
+        doctorId: 'doc-1',
+        doctor: { isMedicalAuditor: false },
+        role: { permissions: [{ name: 'attend:consultations' }] },
+      }),
+    });
+
+    await expect(service.saveApsConsultation('evt-other', {}, 'user-consultas')).rejects.toThrow(
+      UnauthorizedDomainException,
+    );
+
+    await expect(
+      service.uploadMedicalReport(
+        'evt-other',
+        { medicalReportNotes: 'nota' },
+        undefined,
+        'user-consultas',
+      ),
+    ).rejects.toThrow(UnauthorizedDomainException);
+  });
+
+  it('uploadMedicalReport transitions SCHEDULED STUDY to WAITING_INVOICE or UNDER_ADMIN_REVIEW and saves serviceRequests', async () => {
+    const evt = {
+      id: 'evt-study-1',
+      type: EventualityType.STUDY,
+      status: EventualityStatus.SCHEDULED,
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(EventualityExtractionDetail, { count: vi.fn().mockResolvedValue(1) });
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+    const srSave = vi.fn(async (d) => d);
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([]),
+      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      create: vi.fn((d) => d),
+      save: srSave,
+    });
+
+    const res = await service.uploadMedicalReport(
+      'evt-study-1',
+      {
+        serviceRequests: [
+          {
+            requestType: ServiceRequestType.CONSULTATION,
+            serviceName: 'Cardiología',
+          },
+        ],
+      },
+      {
+        buffer: Buffer.from('pdf'),
+        originalname: 'study.pdf',
+        mimetype: 'application/pdf',
+      } as Express.Multer.File,
+    );
+
+    expect(res.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
+    expect(vi.mocked(mockAwsService.uploadFile!).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(mockDataSource.createQueryRunner!).mock.invocationCallOrder[0],
+    );
+    expect(srSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        serviceName: 'Cardiología',
+        status: ServiceRequestStatus.PENDING,
+      }),
+    ]);
+
+    // Case with 0 extraction details -> WAITING_INVOICE
+    evt.status = EventualityStatus.SCHEDULED;
+    repos.set(EventualityExtractionDetail, { count: vi.fn().mockResolvedValue(0) });
+    const res2 = await service.uploadMedicalReport('evt-study-1', {
+      medicalReportUrl: 'https://s3/r.pdf',
+    });
+    expect(res2.status).toBe(EventualityStatus.WAITING_INVOICE);
+  });
+
+  it('rejects uploadMedicalReport on CLOSED eventuality', async () => {
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({ id: 'evt-closed', status: EventualityStatus.CLOSED }),
+    });
+    await expect(service.uploadMedicalReport('evt-closed', {})).rejects.toThrow(
+      InvalidDomainOperationException,
+    );
+  });
+
+  it('updateMedicalReportData sets EDITED status and enforces ownership', async () => {
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-1',
+        type: EventualityType.CONSULTATION,
+        doctorId: 'doc-1',
+      }),
+    });
+    repos.set(User, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'user-doc',
+        doctorId: 'doc-1',
+        doctor: { isMedicalAuditor: false },
+        role: { permissions: [{ name: 'attend:consultations' }] },
+      }),
+    });
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'emr-1',
+        eventualityId: 'evt-1',
+        status: MedicalReportExtractionStatus.EXTRACTED,
+      }),
+      save: vi.fn(async (d) => d),
+    });
+
+    const updated = await service.updateMedicalReportData(
+      'evt-1',
+      { dischargeDiagnosis: 'Controlado' },
+      'user-doc',
+    );
+    expect(updated.status).toBe(MedicalReportExtractionStatus.EDITED);
+    expect(updated.dischargeDiagnosis).toBe('Controlado');
+  });
+
+  it('extractMedicalReportInBackground marks report FAILED when OCR throws', async () => {
+    const savedReports: Array<{
+      status: MedicalReportExtractionStatus;
+      errorMessage?: string | null;
+    }> = [];
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'emr-1',
+        eventualityId: 'evt-1',
+        status: MedicalReportExtractionStatus.PROCESSING,
+      }),
+      save: vi.fn(async (d) => {
+        savedReports.push(d);
+        return d;
+      }),
+    });
+    vi.mocked(mockOcrService.extractMedicalReportData!).mockRejectedValueOnce(
+      new Error('OCR timeout'),
+    );
+
+    await service.extractMedicalReportInBackground('evt-1', Buffer.from('x'), 'application/pdf');
+    expect(savedReports[0].status).toBe(MedicalReportExtractionStatus.FAILED);
+    expect(savedReports[0].errorMessage).toContain('OCR timeout');
+  });
+});

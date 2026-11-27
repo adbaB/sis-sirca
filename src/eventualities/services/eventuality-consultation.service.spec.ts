@@ -4,10 +4,14 @@ import { EventualityConsultationService } from './eventuality-consultation.servi
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
+import { ServiceFrequencyService } from './service-frequency.service';
 import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
 import { ExclusionSource } from '../../contracts/entities/exclusion-source.enum';
-import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
+import {
+  InvalidDomainOperationException,
+  UnauthorizedDomainException,
+} from '../../common/exceptions/domain-exceptions';
 
 vi.mock('../helpers/claim-number-generator.helper', () => ({
   generateClaimNumber: vi.fn().mockResolvedValue({ claimNumber: '2026000777' }),
@@ -28,6 +32,7 @@ describe('EventualityConsultationService', () => {
   let mockCoveragePeriodService: Partial<CoveragePeriodService>;
   let mockSystemSettingsService: Partial<SystemSettingsService>;
   let mockDoctorScheduleService: Partial<DoctorScheduleService>;
+  let mockServiceFrequencyService: Partial<ServiceFrequencyService>;
 
   beforeEach(() => {
     const repoMap = new Map<string, MockRepo>();
@@ -84,11 +89,16 @@ describe('EventualityConsultationService', () => {
       }),
     };
 
+    mockServiceFrequencyService = {
+      assertWithinFrequencyLimit: vi.fn().mockResolvedValue({ overrideNote: null }),
+    };
+
     service = new EventualityConsultationService(
       mockDataSource as DataSource,
       mockCoveragePeriodService as CoveragePeriodService,
       mockSystemSettingsService as SystemSettingsService,
       mockDoctorScheduleService as DoctorScheduleService,
+      mockServiceFrequencyService as ServiceFrequencyService,
     );
   });
 
@@ -396,5 +406,26 @@ describe('EventualityConsultationService', () => {
 
     expect(created.status).toBe(EventualityStatus.SCHEDULED);
     expect(created.totalCost).toBe(25);
+    expect(created.medicalServiceId).toBe('srv-cardio');
+    expect(mockServiceFrequencyService.assertWithinFrequencyLimit).toHaveBeenCalled();
+  });
+
+  it('throws UnauthorizedDomainException when Medico Consultas tries to cancel another doctor consultation', async () => {
+    getMockRepo('Eventuality').findOne.mockResolvedValue({
+      id: 'evt-other',
+      type: EventualityType.CONSULTATION,
+      status: EventualityStatus.SCHEDULED,
+      doctorId: 'doc-2',
+    });
+    getMockRepo('User').findOne.mockResolvedValue({
+      id: 'user-doc-1',
+      doctorId: 'doc-1',
+      doctor: { isMedicalAuditor: false },
+      role: { permissions: [{ name: 'attend:consultations' }] },
+    });
+
+    await expect(
+      service.cancelConsultation('evt-other', { reason: 'Otro médico' }, 'user-doc-1'),
+    ).rejects.toThrow(UnauthorizedDomainException);
   });
 });

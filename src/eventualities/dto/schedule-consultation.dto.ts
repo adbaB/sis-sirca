@@ -1,5 +1,6 @@
 import {
   IsArray,
+  IsBoolean,
   IsDateString,
   IsNotEmpty,
   IsNumber,
@@ -54,6 +55,15 @@ export class ScheduleConsultationDto {
   @IsArray()
   @IsUUID('4', { each: true })
   readonly serviceRequestIds?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  readonly overrideFrequencyLimit?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  readonly frequencyOverrideReason?: string;
 }
 
 export class RescheduleConsultationDto {

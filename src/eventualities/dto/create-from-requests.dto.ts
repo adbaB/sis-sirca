@@ -1,6 +1,8 @@
+import { Transform } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsNotEmpty,
@@ -12,26 +14,31 @@ import {
 } from 'class-validator';
 import { EventualityType } from '../entities/eventuality.entity';
 
+const trimValue = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 export class CreateFromRequestsDto {
   @IsNotEmpty({ message: 'Debe incluir al menos una solicitud.' })
   @IsArray()
   @ArrayNotEmpty()
   @IsUUID('4', { each: true, message: 'Cada ID de solicitud debe ser un UUID válido.' })
-  requestIds: string[];
+  readonly requestIds: string[];
 
   @IsNotEmpty({ message: 'El tipo de eventualidad a crear es obligatorio.' })
   @IsIn([EventualityType.STUDY, EventualityType.CONSULTATION, EventualityType.HOSPITALIZATION], {
     message: 'El tipo debe ser STUDY, CONSULTATION o HOSPITALIZATION.',
   })
-  type: EventualityType.STUDY | EventualityType.CONSULTATION | EventualityType.HOSPITALIZATION;
+  readonly type:
+    EventualityType.STUDY | EventualityType.CONSULTATION | EventualityType.HOSPITALIZATION;
 
   @IsOptional()
   @IsString()
-  clinicName?: string;
+  @Transform(trimValue)
+  readonly clinicName?: string;
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID del médico debe ser un UUID válido.' })
-  doctorId?: string;
+  readonly doctorId?: string;
 
   @IsOptional()
   @IsUUID('4', { message: 'El ID del servicio médico debe ser un UUID válido.' })
@@ -44,14 +51,24 @@ export class CreateFromRequestsDto {
 
   @IsOptional()
   @IsDateString({}, { message: 'La fecha de admisión debe ser una cadena ISO 8601 válida.' })
-  admissionDate?: string;
+  readonly admissionDate?: string;
 
   @IsOptional()
   @IsNumber({}, { message: 'El costo estimado debe ser un número.' })
   @Min(0, { message: 'El costo estimado no puede ser negativo.' })
-  estimatedCost?: number;
+  readonly estimatedCost?: number;
 
   @IsOptional()
   @IsString()
-  notes?: string;
+  @Transform(trimValue)
+  readonly notes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  readonly overrideFrequencyLimit?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Transform(trimValue)
+  readonly frequencyOverrideReason?: string;
 }

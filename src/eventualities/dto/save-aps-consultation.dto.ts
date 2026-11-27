@@ -47,6 +47,10 @@ export class TreatmentItemDto {
 }
 
 export class ServiceRequestItemDto {
+  @IsOptional()
+  @IsUUID('4')
+  readonly id?: string;
+
   @IsNotEmpty({ message: 'El tipo de solicitud es obligatorio.' })
   @IsIn([
     ServiceRequestType.LABORATORY,

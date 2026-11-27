@@ -1,8 +1,9 @@
-import { Controller, Post, Body, Res, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, Get, Post, Body, Res, HttpCode, HttpStatus } from '@nestjs/common';
 import { Response } from 'express';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
-import { Public } from './decorators';
+import { CurrentUser, Public } from './decorators';
+import type { JwtPayload } from './guards';
 
 @Controller('auth')
 export class AuthController {
@@ -29,6 +30,15 @@ export class AuthController {
     });
 
     return { user };
+  }
+
+  /**
+   * GET /auth/me
+   * Retorna el perfil fresco del usuario autenticado con rol y permisos desde BD.
+   */
+  @Get('me')
+  async getMe(@CurrentUser() user?: JwtPayload) {
+    return this.authService.getAuthenticatedProfile(user?.userId ?? '');
   }
 
   /**

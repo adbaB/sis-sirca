@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Doctor } from './entities/doctor.entity';
@@ -11,7 +6,12 @@ import { User } from '../users/entities/user.entity';
 import { AwsService } from '../aws/aws.service';
 import { CreateDoctorDto } from './dto/create-doctor.dto';
 import { UpdateDoctorDto } from './dto/update-doctor.dto';
+import { UpdateMyDoctorProfileDto } from './dto/update-my-doctor-profile.dto';
 import { createSignatureMulterFile } from './helpers/doctor-signature.helper';
+import {
+  EntityNotFoundException,
+  InvalidDomainOperationException,
+} from '../common/exceptions/domain-exceptions';
 
 @Injectable()
 export class DoctorsService {
@@ -159,30 +159,8 @@ export class DoctorsService {
 
   async update(id: string, dto: UpdateDoctorDto): Promise<Doctor> {
     const doctor = await this.findOne(id);
+    await this.applyEditableProfileFields(doctor, dto);
 
-    if (dto.identityCard && dto.identityCard.trim() !== doctor.identityCard) {
-      const existing = await this.doctorRepo.findOne({
-        where: { identityCard: dto.identityCard.trim() },
-      });
-      if (existing && existing.id !== id) {
-        throw new ConflictException(
-          `Ya existe un médico registrado con la cédula ${dto.identityCard}.`,
-        );
-      }
-      doctor.identityCard = dto.identityCard.trim();
-    }
-
-    if (dto.firstName !== undefined) doctor.firstName = dto.firstName.trim();
-    if (dto.lastName !== undefined) doctor.lastName = dto.lastName.trim();
-    if (dto.typeIdentityCard !== undefined)
-      doctor.typeIdentityCard = dto.typeIdentityCard.trim().toUpperCase();
-    if (dto.graduationDate !== undefined) doctor.graduationDate = dto.graduationDate || null;
-    if (dto.specialty !== undefined) doctor.specialty = dto.specialty.trim();
-    if (dto.mpps !== undefined) doctor.mpps = dto.mpps.trim();
-    if (dto.comezu !== undefined) doctor.comezu = dto.comezu?.trim() || null;
-    if (dto.phone !== undefined) doctor.phone = dto.phone?.trim() || null;
-    if (dto.email !== undefined) doctor.email = dto.email?.trim().toLowerCase() || null;
-    if (dto.digitalSignatureUrl !== undefined) doctor.digitalSignatureUrl = dto.digitalSignatureUrl;
     if (dto.isActive !== undefined) doctor.isActive = dto.isActive;
     if (dto.canAttendAps !== undefined) doctor.canAttendAps = dto.canAttendAps;
     if (dto.canScheduleConsultations !== undefined)
@@ -202,39 +180,51 @@ export class DoctorsService {
     return updated;
   }
 
-  async updateMyProfile(userId: string, dto: Partial<CreateDoctorDto>): Promise<Doctor> {
+  async updateMyProfile(userId: string, dto: UpdateMyDoctorProfileDto): Promise<Doctor> {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) {
-      throw new NotFoundException(`Usuario no encontrado.`);
+      throw new EntityNotFoundException('Usuario', userId);
     }
 
-    if (user.doctorId) {
-      return this.update(user.doctorId, dto);
-    }
-
-    // Si aún no tiene perfil de médico creado, se crea automáticamente
-    if (!dto.firstName || !dto.lastName || !dto.identityCard || !dto.specialty || !dto.mpps) {
-      throw new BadRequestException(
-        'Faltan campos obligatorios para completar tu perfil médico (Nombre, Apellido, Cédula, Especialidad, MPPS).',
+    if (!user.doctorId) {
+      throw new InvalidDomainOperationException(
+        'Tu usuario no posee un perfil médico asignado. Solicita al administrador su creación.',
       );
     }
 
-    const created = await this.create({
-      firstName: dto.firstName,
-      lastName: dto.lastName,
-      typeIdentityCard: dto.typeIdentityCard || 'V',
-      identityCard: dto.identityCard,
-      graduationDate: dto.graduationDate,
-      specialty: dto.specialty,
-      mpps: dto.mpps,
-      comezu: dto.comezu,
-      phone: dto.phone,
-      email: dto.email || user.email,
-      digitalSignatureUrl: dto.digitalSignatureUrl,
-      userId: user.id,
-    });
+    const doctor = await this.findOne(user.doctorId);
+    await this.applyEditableProfileFields(doctor, dto);
+    return this.doctorRepo.save(doctor);
+  }
 
-    return created;
+  private async applyEditableProfileFields(
+    doctor: Doctor,
+    dto: UpdateMyDoctorProfileDto,
+  ): Promise<void> {
+    if (dto.identityCard && dto.identityCard.trim() !== doctor.identityCard) {
+      const existing = await this.doctorRepo.findOne({
+        where: { identityCard: dto.identityCard.trim() },
+      });
+      if (existing && existing.id !== doctor.id) {
+        throw new ConflictException(
+          `Ya existe un médico registrado con la cédula ${dto.identityCard}.`,
+        );
+      }
+      doctor.identityCard = dto.identityCard.trim();
+    }
+
+    if (dto.firstName !== undefined) doctor.firstName = dto.firstName.trim();
+    if (dto.lastName !== undefined) doctor.lastName = dto.lastName.trim();
+    if (dto.typeIdentityCard !== undefined)
+      doctor.typeIdentityCard = dto.typeIdentityCard.trim().toUpperCase();
+    if (dto.graduationDate !== undefined) doctor.graduationDate = dto.graduationDate || null;
+    if (dto.specialty !== undefined) doctor.specialty = dto.specialty.trim();
+    if (dto.mpps !== undefined) doctor.mpps = dto.mpps.trim();
+    if (dto.comezu !== undefined) doctor.comezu = dto.comezu?.trim() || null;
+    if (dto.phone !== undefined) doctor.phone = dto.phone?.trim() || null;
+    if (dto.email !== undefined) doctor.email = dto.email?.trim().toLowerCase() || null;
+    if (dto.digitalSignatureUrl !== undefined)
+      doctor.digitalSignatureUrl = dto.digitalSignatureUrl || null;
   }
 
   async linkUserToDoctor(userId: string, doctorId: string): Promise<void> {

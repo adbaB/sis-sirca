@@ -99,14 +99,14 @@ export class PaymentBillingController {
   /**
    * Aprueba un pago registrado en estado `PROCESSING`.
    *
-   * Requiere el permiso `create:advisor-payments`, `update:payments` o `create:payments`.
+   * Requiere el permiso `approve:payments` o `update:payments`.
    *
    * @param id - Identificador UUID del pago.
    * @returns Pago actualizado en estado `COMPLETED`.
    */
   @Patch(['payments/:id/approve', 'payment/:id/approve'])
-  @RequirePermissions('create:advisor-payments', 'update:payments', 'create:payments')
-  approvePayment(@Param('id') id: string) {
+  @RequirePermissions('approve:payments', 'update:payments')
+  approvePayment(@Param('id', ParseUUIDPipe) id: string) {
     return this.paymentService.approvePayment(id);
   }
 
@@ -114,15 +114,18 @@ export class PaymentBillingController {
    * Rechaza un pago pendiente indicando el motivo correspondiente.
    * Modifica el estado del pago a `REJECTED` y anula los excedentes asociados.
    *
-   * Requiere el permiso `create:advisor-payments`, `update:payments` o `create:payments`.
+   * Requiere el permiso `reject:payments` o `update:payments`.
    *
    * @param id - Identificador único UUID del pago.
    * @param body - Razón o justificación del rechazo (vía body o 'reason').
    * @returns El registro de pago actualizado con su motivo de rechazo en los metadatos.
    */
   @Patch(['payments/:id/reject', 'payment/:id/reject'])
-  @RequirePermissions('create:advisor-payments', 'update:payments', 'create:payments')
-  rejectPayment(@Param('id') id: string, @Body() body: { reason?: string } | string) {
+  @RequirePermissions('reject:payments', 'update:payments')
+  rejectPayment(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { reason?: string } | string,
+  ) {
     const reasonStr = typeof body === 'string' ? body : body?.reason;
     return this.paymentService.rejectPayment(id, reasonStr || 'Rechazado por el administrador');
   }
@@ -131,15 +134,18 @@ export class PaymentBillingController {
    * Corrige/actualiza la fecha de un pago existente y recalcula las conversiones
    * de tasa de cambio y excedentes en función de la nueva fecha.
    *
-   * Requiere el permiso `create:advisor-payments`, `update:payments` o `create:payments`.
+   * Requiere el permiso `update:payments`.
    *
    * @param id - Identificador único UUID del pago.
    * @param body - Objeto con la nueva fecha (`paymentDate`).
    * @returns El registro de pago actualizado.
    */
   @Patch(['payments/:id/date', 'payment/:id/date'])
-  @RequirePermissions('create:advisor-payments', 'update:payments', 'create:payments')
-  updatePaymentDate(@Param('id') id: string, @Body() body: { paymentDate: string } | string) {
+  @RequirePermissions('update:payments')
+  updatePaymentDate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { paymentDate: string } | string,
+  ) {
     const dateStr = typeof body === 'string' ? body : body?.paymentDate;
     return this.paymentService.updatePaymentDate(id, dateStr);
   }

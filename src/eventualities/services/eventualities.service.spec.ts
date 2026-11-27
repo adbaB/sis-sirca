@@ -8,17 +8,11 @@ import {
   EventualityExtractionDetail,
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
-import {
-  EventualityMedicalReport,
-  MedicalReportExtractionStatus,
-} from '../entities/eventuality-medical-report.entity';
+import { EventualityMedicalReport } from '../entities/eventuality-medical-report.entity';
 import { EventualityMovement } from '../entities/eventuality-movement.entity';
 import { EventualityProviderInvoice } from '../entities/eventuality-provider-invoice.entity';
 import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
-import {
-  EventualityServiceRequest,
-  ServiceRequestStatus,
-} from '../entities/eventuality-service-request.entity';
+import { EventualityServiceRequest } from '../entities/eventuality-service-request.entity';
 import { PlanService } from '../../plans/entities/plan-service.entity';
 import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
 import { ExclusionSource } from '../../contracts/entities/exclusion-source.enum';
@@ -37,6 +31,10 @@ import { EventualityOcrService } from './eventuality-ocr.service';
 import { ExchangeRateService } from '../../exchange-rate/services/exchange-rate.service';
 import { MetaWhatsappService } from '../../chatbot/services/meta-whatsapp.service';
 import { EventualityHospitalizationService } from './eventuality-hospitalization.service';
+import { EventualityFinalizationService } from './eventuality-finalization.service';
+import { EventualityStudyService } from './eventuality-study.service';
+import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
+import { ServiceFrequencyService } from './service-frequency.service';
 import { EventualitiesService } from './eventualities.service';
 
 describe('EventualitiesService - Emergencias', () => {
@@ -44,12 +42,13 @@ describe('EventualitiesService - Emergencias', () => {
   let dataSource: DataSource;
   let eventualityRepo: jest.Mocked<Repository<Eventuality>>;
   let extractionDetailRepo: jest.Mocked<Repository<EventualityExtractionDetail>>;
-  let medicalReportRepo: jest.Mocked<Repository<EventualityMedicalReport>>;
   let coveragePeriodService: jest.Mocked<CoveragePeriodService>;
-  let awsService: jest.Mocked<AwsService>;
   let ocrService: jest.Mocked<EventualityOcrService>;
   let exchangeRateService: jest.Mocked<ExchangeRateService>;
   let metaWhatsappService: jest.Mocked<MetaWhatsappService>;
+  let finalizationService: jest.Mocked<EventualityFinalizationService>;
+  let studyService: jest.Mocked<EventualityStudyService>;
+  let clinicalAttentionService: jest.Mocked<EventualityClinicalAttentionService>;
 
   const mockPerson = {
     id: 'person-1',
@@ -356,6 +355,35 @@ describe('EventualitiesService - Emergencias', () => {
             requestHospitalization: jest.fn(),
           },
         },
+        {
+          provide: EventualityFinalizationService,
+          useValue: {
+            finalizeEmergency: jest.fn(),
+            updateExtractionDetails: jest.fn(),
+          },
+        },
+        {
+          provide: EventualityStudyService,
+          useValue: {
+            createGeneralEventuality: jest.fn(),
+            createFromRequests: jest.fn(),
+          },
+        },
+        {
+          provide: EventualityClinicalAttentionService,
+          useValue: {
+            saveApsConsultation: jest.fn(),
+            uploadMedicalReport: jest.fn(),
+            updateMedicalReportData: jest.fn(),
+            extractMedicalReportInBackground: jest.fn(),
+          },
+        },
+        {
+          provide: ServiceFrequencyService,
+          useValue: {
+            assertWithinFrequencyLimit: jest.fn().mockResolvedValue({ overrideNote: null }),
+          },
+        },
       ],
     }).compile();
 
@@ -363,12 +391,13 @@ describe('EventualitiesService - Emergencias', () => {
     dataSource = module.get<DataSource>(DataSource);
     eventualityRepo = module.get(getRepositoryToken(Eventuality));
     extractionDetailRepo = module.get(getRepositoryToken(EventualityExtractionDetail));
-    medicalReportRepo = module.get(getRepositoryToken(EventualityMedicalReport));
     coveragePeriodService = module.get(CoveragePeriodService);
-    awsService = module.get(AwsService);
     ocrService = module.get(EventualityOcrService);
     exchangeRateService = module.get(ExchangeRateService);
     metaWhatsappService = module.get(MetaWhatsappService);
+    finalizationService = module.get(EventualityFinalizationService);
+    studyService = module.get(EventualityStudyService);
+    clinicalAttentionService = module.get(EventualityClinicalAttentionService);
   });
 
   describe('createEmergency', () => {
@@ -505,129 +534,38 @@ describe('EventualitiesService - Emergencias', () => {
     });
   });
 
-  describe('uploadMedicalReport', () => {
-    it('should upload medical report, set dischargeDate, transition to WAITING_INVOICE and trigger background OCR extraction', async () => {
-      const mockEv = {
-        id: 'eventuality-1',
-        status: EventualityStatus.CLINIC_PROCESS,
-        medicalReportUrl: null,
-        dischargeDate: null,
-      } as unknown as Eventuality;
-
-      eventualityRepo.findOne.mockResolvedValue(mockEv);
-      eventualityRepo.save.mockImplementation(async (d) => d as Eventuality);
-
-      let storedReport: EventualityMedicalReport | null = null;
-      medicalReportRepo.findOne.mockImplementation(async () => storedReport);
-      medicalReportRepo.save.mockImplementation(async (d) => {
-        storedReport = { id: 'emr-1', ...(d as EventualityMedicalReport) };
-        return storedReport;
-      });
-
+  describe('uploadMedicalReport delegation', () => {
+    it('delegates uploadMedicalReport, updateMedicalReportData and extractMedicalReportInBackground', async () => {
       const file = {
-        buffer: Buffer.from('mock pdf content'),
-        originalname: 'informe_medico.pdf',
+        buffer: Buffer.from('pdf'),
         mimetype: 'application/pdf',
       } as Express.Multer.File;
+      clinicalAttentionService.uploadMedicalReport.mockResolvedValue({ id: 'ev-1' } as Eventuality);
+      clinicalAttentionService.updateMedicalReportData.mockResolvedValue({
+        id: 'emr-1',
+      } as EventualityMedicalReport);
 
-      const result = await service.uploadMedicalReport('eventuality-1', {}, file);
+      await service.uploadMedicalReport('ev-1', {}, file, 'user-1');
+      expect(clinicalAttentionService.uploadMedicalReport).toHaveBeenCalledWith(
+        'ev-1',
+        {},
+        file,
+        'user-1',
+      );
 
-      expect(awsService.uploadFile).toHaveBeenCalled();
-      expect(result.status).toBe(EventualityStatus.WAITING_INVOICE);
-      expect(result.medicalReportUrl).toBeDefined();
-      expect(result.dischargeDate).toBeInstanceOf(Date);
-      expect(result.medicalReport).toBeDefined();
+      await service.updateMedicalReportData('ev-1', { dischargeDiagnosis: 'Alta' }, 'user-1');
+      expect(clinicalAttentionService.updateMedicalReportData).toHaveBeenCalledWith(
+        'ev-1',
+        { dischargeDiagnosis: 'Alta' },
+        'user-1',
+      );
 
-      // Wait for background promise to resolve
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(ocrService.extractMedicalReportData).toHaveBeenCalledWith(
+      await service.extractMedicalReportInBackground('ev-1', file.buffer, 'application/pdf');
+      expect(clinicalAttentionService.extractMedicalReportInBackground).toHaveBeenCalledWith(
+        'ev-1',
         file.buffer,
         'application/pdf',
       );
-      expect(storedReport?.status).toBe(MedicalReportExtractionStatus.EXTRACTED);
-      expect(storedReport?.reportType).toBe('Informe de Emergencia');
-      expect(storedReport?.company).toBe('Hospital Clínico de Maracaibo');
-      expect(storedReport?.doctorFullName).toBe('Carlos Alberto Gómez');
-      expect(storedReport?.doctorComezu).toBe('12345');
-    });
-
-    it('should mark medical report extraction as FAILED if background OCR throws an error', async () => {
-      const mockEv = {
-        id: 'eventuality-1',
-        status: EventualityStatus.CLINIC_PROCESS,
-        medicalReportUrl: null,
-      } as unknown as Eventuality;
-
-      eventualityRepo.findOne.mockResolvedValue(mockEv);
-      eventualityRepo.save.mockImplementation(async (d) => d as Eventuality);
-
-      let storedReport: EventualityMedicalReport | null = null;
-      medicalReportRepo.findOne.mockImplementation(async () => storedReport);
-      medicalReportRepo.save.mockImplementation(async (d) => {
-        storedReport = { id: 'emr-1', ...(d as EventualityMedicalReport) };
-        return storedReport;
-      });
-
-      ocrService.extractMedicalReportData.mockRejectedValueOnce(new Error('OpenRouter timeout'));
-
-      const file = {
-        buffer: Buffer.from('corrupt image'),
-        originalname: 'informe.jpg',
-        mimetype: 'image/jpeg',
-      } as Express.Multer.File;
-
-      await service.uploadMedicalReport('eventuality-1', {}, file);
-      await new Promise((resolve) => setImmediate(resolve));
-
-      expect(storedReport?.status).toBe(MedicalReportExtractionStatus.FAILED);
-      expect(storedReport?.errorMessage).toContain('OpenRouter timeout');
-    });
-
-    it('should allow editing extracted medical report fields via updateMedicalReportData and set status to EDITED', async () => {
-      const mockEv = {
-        id: 'eventuality-1',
-        status: EventualityStatus.WAITING_INVOICE,
-      } as unknown as Eventuality;
-
-      const existingReport = {
-        id: 'emr-1',
-        eventualityId: 'eventuality-1',
-        status: MedicalReportExtractionStatus.EXTRACTED,
-        doctorFullName: 'Carlos Gómez',
-        doctorComezu: '123',
-      } as EventualityMedicalReport;
-
-      eventualityRepo.findOne.mockResolvedValue(mockEv);
-      medicalReportRepo.findOne.mockResolvedValue(existingReport);
-      medicalReportRepo.save.mockImplementation(async (d) => d as EventualityMedicalReport);
-
-      const updated = await service.updateMedicalReportData('eventuality-1', {
-        doctorComezu: '12345-Z',
-        dischargeDiagnosis: 'Gastritis aguda controlada',
-      });
-
-      expect(updated.status).toBe(MedicalReportExtractionStatus.EDITED);
-      expect(updated.doctorComezu).toBe('12345-Z');
-      expect(updated.dischargeDiagnosis).toBe('Gastritis aguda controlada');
-      expect(updated.doctorFullName).toBe('Carlos Gómez');
-    });
-
-    it('should throw BadRequestException if status is not eligible for medical report upload', async () => {
-      const mockEv = {
-        id: 'eventuality-1',
-        status: EventualityStatus.CLOSED,
-      } as unknown as Eventuality;
-
-      eventualityRepo.findOne.mockResolvedValue(mockEv);
-
-      await expect(
-        service.uploadMedicalReport('eventuality-1', {}, {
-          buffer: Buffer.from(''),
-          originalname: 'f.pdf',
-          mimetype: 'application/pdf',
-        } as unknown as Express.Multer.File),
-      ).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -677,8 +615,57 @@ describe('EventualitiesService - Emergencias', () => {
 
       expect(ocrService.extractConsumptionItems).toHaveBeenCalled();
       expect(coveragePeriodService.updateLockedCoverageWithCap).toHaveBeenCalled();
+      expect(eventualityRepo.findOne).toHaveBeenCalledWith({
+        where: { id: 'eventuality-1' },
+        relations: ['coveragePeriod', 'person'],
+      });
       expect(result.eventuality.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
       expect(result.totals.totalCosto).toBe(76);
+    });
+
+    it('should allow SCHEDULED status (for STUDY) in processConsumptionFile and transition to UNDER_ADMIN_REVIEW', async () => {
+      const mockStudy = {
+        id: 'evt-study-1',
+        type: EventualityType.STUDY,
+        status: EventualityStatus.SCHEDULED,
+        appliedFactor: 2.0,
+        coveragePeriodId: 'period-1',
+        reservedCoverageAmount: 0,
+        person: mockPerson,
+      } as unknown as Eventuality;
+
+      eventualityRepo.findOne.mockResolvedValue(mockStudy);
+      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
+        const mgr = {
+          getRepository: jest.fn().mockImplementation((entity) => {
+            if (entity === Eventuality) {
+              return {
+                findOne: jest.fn().mockResolvedValue(mockStudy),
+                save: jest.fn().mockImplementation(async (d) => d),
+              };
+            }
+            if (entity === EventualityExtractionDetail) {
+              return {
+                create: jest.fn().mockImplementation((d) => d),
+                save: jest.fn().mockImplementation(async (d) => d),
+                delete: jest.fn().mockResolvedValue({ affected: 0 }),
+                find: jest.fn().mockResolvedValue([]),
+              };
+            }
+            return {};
+          }),
+        };
+        return cb(mgr);
+      });
+
+      const file = {
+        buffer: Buffer.from('study consumption pdf'),
+        originalname: 'estudio.pdf',
+        mimetype: 'application/pdf',
+      } as Express.Multer.File;
+
+      const result = await service.processConsumptionFile('evt-study-1', file);
+      expect(result.eventuality.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
     });
 
     it('should convert Bs prices to USD using BCV exchange rate when currency is Bs', async () => {
@@ -894,172 +881,26 @@ describe('EventualitiesService - Emergencias', () => {
     });
   });
 
-  describe('finalizeEmergency', () => {
-    it('should generate movements, release lock, deduct definitive coverage and set CLOSED', async () => {
-      const items: EventualityExtractionDetail[] = [
-        {
-          id: 'item-1',
-          eventualityId: 'eventuality-1',
-          category: ConsumptionCategory.MEDICAMENTO,
-          status: ExtractionStatus.EXTRACTED,
-          quantity: 2,
-          unitCost: 10,
-          totalCost: 20,
-          calculatedSalePrice: 44, // 20 * 2.2
-        } as EventualityExtractionDetail,
-        {
-          id: 'item-2',
-          eventualityId: 'eventuality-1',
-          category: ConsumptionCategory.MATERIAL,
-          status: ExtractionStatus.EXTRACTED,
-          quantity: 3,
-          unitCost: 2,
-          totalCost: 6,
-          calculatedSalePrice: 13.2, // 6 * 2.2
-        } as EventualityExtractionDetail,
-        {
-          id: 'item-3',
-          eventualityId: 'eventuality-1',
-          category: ConsumptionCategory.SERVICIO,
-          status: ExtractionStatus.EXTRACTED,
-          quantity: 1,
-          unitCost: 50,
-          totalCost: 50,
-          calculatedSalePrice: 110, // 50 * 2.2
-        } as EventualityExtractionDetail,
-      ];
-
-      const invoices: EventualityProviderInvoice[] = [
-        {
-          id: 'inv-1',
-          eventualityId: 'eventuality-1',
-          invoiceNumber: 'FACT-001',
-          controlNumber: 'CTRL-001',
-          invoiceDate: new Date('2026-03-15'),
-          amount: 76,
-        } as unknown as EventualityProviderInvoice,
-      ];
-
-      const mockEv = {
+  describe('finalizeEmergency & updateExtractionDetails delegation', () => {
+    it('delegates finalizeEmergency and updateExtractionDetails to EventualityFinalizationService', async () => {
+      finalizationService.finalizeEmergency.mockResolvedValue({
+        id: 'eventuality-1',
+        status: EventualityStatus.CLOSED,
+      } as Eventuality);
+      finalizationService.updateExtractionDetails.mockResolvedValue({
         id: 'eventuality-1',
         status: EventualityStatus.UNDER_ADMIN_REVIEW,
-        appliedFactor: 2.2,
-        coveragePeriodId: 'period-1',
-        reservedCoverageAmount: 167.2,
-        extractionDetails: items,
-        providerInvoices: invoices,
-      } as unknown as Eventuality;
+      } as Eventuality);
 
-      let savedMovements: EventualityMovement[] = [];
+      const finalized = await service.finalizeEmergency('eventuality-1');
+      expect(finalized.status).toBe(EventualityStatus.CLOSED);
+      expect(finalizationService.finalizeEmergency).toHaveBeenCalledWith('eventuality-1');
 
-      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
-        const mgr = {
-          getRepository: jest.fn().mockImplementation((entity) => {
-            if (entity === Eventuality) {
-              return {
-                findOne: jest.fn().mockResolvedValue(mockEv),
-                save: jest.fn().mockImplementation(async (d) => d),
-              };
-            }
-            if (entity === EventualityExtractionDetail) {
-              return {
-                find: jest.fn().mockResolvedValue(items),
-              };
-            }
-            if (entity === EventualityProviderInvoice) {
-              return {
-                find: jest.fn().mockResolvedValue(invoices),
-              };
-            }
-            if (entity === EventualityMovement) {
-              return {
-                delete: jest.fn().mockResolvedValue({ affected: 0 }),
-                create: jest.fn().mockImplementation((d) => d),
-                save: jest.fn().mockImplementation(async (d) => {
-                  savedMovements = d;
-                  return d;
-                }),
-              };
-            }
-            return {
-              find: jest.fn().mockResolvedValue([]),
-              findOne: jest.fn().mockResolvedValue(null),
-              delete: jest.fn().mockResolvedValue({ affected: 0 }),
-              create: jest.fn().mockImplementation((d) => d),
-              save: jest.fn().mockImplementation(async (d) => d),
-            };
-          }),
-        };
-        return cb(mgr);
+      const updated = await service.updateExtractionDetails('eventuality-1', { items: [] });
+      expect(updated.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
+      expect(finalizationService.updateExtractionDetails).toHaveBeenCalledWith('eventuality-1', {
+        items: [],
       });
-
-      const result = await service.finalizeEmergency('eventuality-1');
-
-      expect(result.status).toBe(EventualityStatus.CLOSED);
-      expect(result.closedAt).toBeDefined();
-      expect(savedMovements.length).toBe(3); // 3 consolidated movements: MEDICAMENTO, MATERIAL, SERVICIO
-      expect(coveragePeriodService.releaseAndDeductCoverage).toHaveBeenCalledWith(
-        'period-1',
-        167.2,
-        167.2, // total coverage deducted = 44 + 13.2 + 110 = 167.20
-        expect.anything(),
-      );
-    });
-
-    it('should throw BadRequestException if no provider invoice has been registered', async () => {
-      const mockEv = {
-        id: 'eventuality-1',
-        type: EventualityType.EMERGENCY,
-        status: EventualityStatus.UNDER_ADMIN_REVIEW,
-        extractionDetails: [
-          {
-            category: ConsumptionCategory.MEDICAMENTO,
-            status: ExtractionStatus.EXTRACTED,
-            totalCost: 10,
-          },
-        ],
-        providerInvoices: [], // Empty invoices
-      } as unknown as Eventuality;
-
-      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
-        const mgr = {
-          getRepository: jest.fn().mockImplementation((entity) => {
-            if (entity === Eventuality) {
-              return {
-                findOne: jest.fn().mockResolvedValue(mockEv),
-                save: jest.fn().mockImplementation(async (d) => d),
-              };
-            }
-            if (entity === EventualityExtractionDetail) {
-              return {
-                find: jest.fn().mockResolvedValue([
-                  {
-                    category: ConsumptionCategory.MEDICAMENTO,
-                    status: ExtractionStatus.EXTRACTED,
-                    totalCost: 10,
-                  },
-                ]),
-                save: jest.fn().mockImplementation(async (d) => d),
-              };
-            }
-            if (entity === EventualityProviderInvoice) {
-              return {
-                find: jest.fn().mockResolvedValue([]),
-              };
-            }
-            return {
-              find: jest.fn().mockResolvedValue([]),
-              findOne: jest.fn().mockResolvedValue(null),
-              delete: jest.fn().mockResolvedValue({ affected: 0 }),
-              create: jest.fn().mockImplementation((d) => d),
-              save: jest.fn().mockImplementation(async (d) => d),
-            };
-          }),
-        };
-        return cb(mgr);
-      });
-
-      await expect(service.finalizeEmergency('eventuality-1')).rejects.toThrow(BadRequestException);
     });
   });
 
@@ -1292,91 +1133,29 @@ describe('EventualitiesService - Emergencias', () => {
       ).rejects.toThrow(InvalidDomainOperationException);
     });
 
-    it('createGeneralEventuality rejects excluded STUDY service', async () => {
-      setupEligibilityTx({
-        medicalService: { id: 'srv-eco', name: 'Eco Abdominal', categoryId: 'cat-img', cost: 35 },
-        planService: { id: 'ps-2', waitingPeriodDays: 0 },
-        exclusions: [
-          {
-            medicalServiceId: null,
-            serviceCategoryId: 'cat-img',
-            reason: 'Imágenes excluidas',
-            source: ExclusionSource.MANUAL,
-          },
-        ],
+    it('delegates createGeneralEventuality and createFromRequests to EventualityStudyService', async () => {
+      studyService.createGeneralEventuality.mockResolvedValue({
+        id: 'evt-study-1',
+        type: EventualityType.STUDY,
+      } as Eventuality);
+      studyService.createFromRequests.mockResolvedValue({
+        id: 'evt-study-2',
+        type: EventualityType.STUDY,
+      } as Eventuality);
+
+      await service.createGeneralEventuality({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        type: EventualityType.STUDY,
+        medicalServiceId: 'srv-eco',
       });
+      expect(studyService.createGeneralEventuality).toHaveBeenCalled();
 
-      await expect(
-        service.createGeneralEventuality({
-          personId: 'person-1',
-          contractPersonId: 'cp-1',
-          type: EventualityType.STUDY,
-          medicalServiceId: 'srv-eco',
-        }),
-      ).rejects.toThrow('EXCLUIDO');
-    });
-
-    it('createFromRequests rejects when requested service is in waiting period', async () => {
-      const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
-      (dataSource.transaction as jest.Mock).mockImplementationOnce(async (cb) => {
-        const mgr = {
-          getRepository: jest.fn().mockImplementation((entity) => {
-            if (entity === EventualityServiceRequest) {
-              return {
-                find: jest.fn().mockResolvedValue([
-                  {
-                    id: 'req-1',
-                    personId: 'person-1',
-                    contractPersonId: 'cp-1',
-                    eventualityId: 'evt-aps-1',
-                    medicalServiceId: 'srv-lab',
-                    serviceName: 'Perfil 20',
-                    status: ServiceRequestStatus.PENDING,
-                  },
-                ]),
-              };
-            }
-            if (entity === Person) {
-              return { findOne: jest.fn().mockResolvedValue(mockPerson) };
-            }
-            if (entity === ContractPerson) {
-              return {
-                findOne: jest.fn().mockResolvedValue({
-                  ...mockContractPerson,
-                  affiliationDate: yesterday,
-                }),
-              };
-            }
-            if (entity === MedicalService) {
-              return {
-                findOne: jest.fn().mockResolvedValue({
-                  id: 'srv-lab',
-                  name: 'Perfil 20',
-                  categoryId: 'cat-lab',
-                  cost: 25,
-                }),
-              };
-            }
-            if (entity === PlanService) {
-              return {
-                findOne: jest.fn().mockResolvedValue({ id: 'ps-3', waitingPeriodDays: 45 }),
-              };
-            }
-            if (entity === ContractPersonExclusion) {
-              return { find: jest.fn().mockResolvedValue([]) };
-            }
-            return { findOne: jest.fn(), find: jest.fn().mockResolvedValue([]) };
-          }),
-        };
-        return cb(mgr);
+      await service.createFromRequests({
+        requestIds: ['req-1'],
+        type: EventualityType.STUDY,
       });
-
-      await expect(
-        service.createFromRequests({
-          requestIds: ['req-1'],
-          type: EventualityType.STUDY,
-        }),
-      ).rejects.toThrow('período de carencia');
+      expect(studyService.createFromRequests).toHaveBeenCalled();
     });
   });
 });

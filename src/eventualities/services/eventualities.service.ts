@@ -5,7 +5,6 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { getContextSafe } from '../../common/context/request-context';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
@@ -18,7 +17,7 @@ import {
   EventualityMedicalReport,
   MedicalReportExtractionStatus,
 } from '../entities/eventuality-medical-report.entity';
-import { EventualityMovement, MovementCategory } from '../entities/eventuality-movement.entity';
+import { EventualityMovement } from '../entities/eventuality-movement.entity';
 import { EventualityProviderInvoice } from '../entities/eventuality-provider-invoice.entity';
 import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
 import {
@@ -41,6 +40,10 @@ import {
   ExtractedProviderInvoiceResult,
 } from './eventuality-ocr.service';
 import { EventualityHospitalizationService } from './eventuality-hospitalization.service';
+import { EventualityFinalizationService } from './eventuality-finalization.service';
+import { EventualityStudyService } from './eventuality-study.service';
+import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
+import { ServiceFrequencyService } from './service-frequency.service';
 import { ExchangeRateService } from '../../exchange-rate/services/exchange-rate.service';
 import { MetaWhatsappService } from '../../chatbot/services/meta-whatsapp.service';
 import { normalizeWhatsappPhone } from '../../chatbot/utils/phone.util';
@@ -110,6 +113,10 @@ export class EventualitiesService {
     private readonly metaWhatsappService: MetaWhatsappService,
     private readonly exchangeRateService: ExchangeRateService,
     private readonly eventualityHospitalizationService: EventualityHospitalizationService,
+    private readonly eventualityFinalizationService: EventualityFinalizationService,
+    private readonly eventualityStudyService: EventualityStudyService,
+    private readonly eventualityClinicalAttentionService: EventualityClinicalAttentionService,
+    private readonly serviceFrequencyService: ServiceFrequencyService,
   ) {}
 
   /**
@@ -288,194 +295,30 @@ export class EventualitiesService {
   }
 
   /**
-   * Sube o asocia el PDF/imagen del informe médico, actualiza la fecha de egreso al momento
-   * de la carga, cierra la fase clínica (WAITING_INVOICE) y dispara en segundo plano
-   * la extracción de datos del informe médico con IA.
+   * Sube o asocia el PDF/imagen del informe médico delegando al sub-servicio clínico.
    */
   async uploadMedicalReport(
     id: string,
     dto: UploadMedicalReportDto,
     file?: Express.Multer.File,
+    userId?: string,
   ): Promise<Eventuality> {
-    const eventuality = await this.eventualityRepo.findOne({
-      where: { id },
-    });
-
-    if (!eventuality) {
-      throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
-    }
-
-    const ctxUser = getContextSafe()?.user;
-    if (ctxUser) {
-      const user = await this.dataSource.getRepository(User).findOne({
-        where: { id: ctxUser.userId },
-        relations: { doctor: true, role: { permissions: true } },
-      });
-      const permissions = user?.role?.permissions?.map((p) => p.name) || [];
-      if (
-        user?.doctor?.isMedicalAuditor ||
-        (permissions.includes('audit:medical') &&
-          !permissions.includes('update:eventualities') &&
-          !permissions.includes('manage:eventualities') &&
-          !permissions.includes('attend:aps'))
-      ) {
-        throw new ForbiddenException(
-          'El perfil de Médico Auditor es de solo lectura y no permite cargar informes médicos.',
-        );
-      }
-    }
-
-    if (
-      eventuality.status !== EventualityStatus.CLINIC_PROCESS &&
-      eventuality.status !== EventualityStatus.SCHEDULED &&
-      eventuality.status !== EventualityStatus.WAITING_INVOICE &&
-      eventuality.status !== EventualityStatus.UNDER_ADMIN_REVIEW
-    ) {
-      throw new BadRequestException(
-        `No se puede cargar informe médico en estado ${eventuality.status}.`,
-      );
-    }
-
-    if (file) {
-      const uploaded = await this.awsService.uploadFile(
-        file,
-        'medical-reports',
-        `report-${eventuality.claimNumber || eventuality.id}-${Date.now()}`,
-      );
-      eventuality.medicalReportUrl = uploaded;
-      if (!eventuality.dischargeDate) {
-        eventuality.dischargeDate = new Date();
-      }
-    } else if (dto.medicalReportUrl) {
-      eventuality.medicalReportUrl = dto.medicalReportUrl;
-      if (!eventuality.dischargeDate) {
-        eventuality.dischargeDate = new Date();
-      }
-    }
-
-    if (dto.medicalReportNotes !== undefined) {
-      eventuality.medicalReportNotes = dto.medicalReportNotes;
-    }
-
-    if (eventuality.status === EventualityStatus.CLINIC_PROCESS) {
-      if (!eventuality.dischargeDate) {
-        eventuality.dischargeDate = new Date();
-      }
-      const existingDetailsCount = await this.extractionDetailRepo.count({
-        where: { eventualityId: eventuality.id },
-      });
-      eventuality.status =
-        existingDetailsCount > 0
-          ? EventualityStatus.UNDER_ADMIN_REVIEW
-          : EventualityStatus.WAITING_INVOICE;
-    }
-    const savedEventuality = await this.eventualityRepo.save(eventuality);
-
-    const extractionSource = file ? file.buffer : savedEventuality.medicalReportUrl;
-    if (extractionSource) {
-      let reportRecord = await this.medicalReportRepo.findOne({
-        where: { eventualityId: savedEventuality.id },
-      });
-
-      if (!reportRecord) {
-        reportRecord = this.medicalReportRepo.create({
-          eventualityId: savedEventuality.id,
-          status: MedicalReportExtractionStatus.PROCESSING,
-          errorMessage: null,
-        });
-      } else {
-        reportRecord.status = MedicalReportExtractionStatus.PROCESSING;
-        reportRecord.errorMessage = null;
-      }
-
-      const savedReportRecord = await this.medicalReportRepo.save(reportRecord);
-      savedEventuality.medicalReport = savedReportRecord;
-
-      // Disparar extracción con IA en segundo plano sin bloquear al usuario
-      void this.extractMedicalReportInBackground(
-        savedEventuality.id,
-        extractionSource,
-        file?.mimetype,
-      );
-    }
-
-    return savedEventuality;
+    return this.eventualityClinicalAttentionService.uploadMedicalReport(id, dto, file, userId);
   }
 
   /**
    * Ejecuta la extracción de datos del informe médico en segundo plano.
-   * Captura cualquier error y actualiza el estado a FAILED sin propagar excepciones.
    */
   async extractMedicalReportInBackground(
     eventualityId: string,
     source: string | Buffer,
     mimeType?: string,
   ): Promise<void> {
-    try {
-      const extracted = await this.eventualityOcrService.extractMedicalReportData(source, mimeType);
-
-      let report = await this.medicalReportRepo.findOne({
-        where: { eventualityId },
-      });
-
-      if (!report) {
-        report = this.medicalReportRepo.create({ eventualityId });
-      }
-
-      // Si el usuario ya editó manualmente el registro mientras procesaba, respetar los campos ya editados
-      if (report.status === MedicalReportExtractionStatus.EDITED) {
-        report.reportType = report.reportType ?? extracted.reportType;
-        report.company = report.company ?? extracted.company;
-        report.doctorFullName = report.doctorFullName ?? extracted.doctorFullName;
-        report.doctorIdentityCard = report.doctorIdentityCard ?? extracted.doctorIdentityCard;
-        report.doctorMs = report.doctorMs ?? extracted.doctorMs;
-        report.doctorComezu = report.doctorComezu ?? extracted.doctorComezu;
-        report.doctorSpecialty = report.doctorSpecialty ?? extracted.doctorSpecialty;
-        report.admissionDiagnosis = report.admissionDiagnosis ?? extracted.admissionDiagnosis;
-        report.medicalReport = report.medicalReport ?? extracted.medicalReport;
-        report.dischargeDiagnosis = report.dischargeDiagnosis ?? extracted.dischargeDiagnosis;
-        report.reportDate = report.reportDate ?? extracted.reportDate;
-        report.reportTime = report.reportTime ?? extracted.reportTime;
-      } else {
-        report.reportType = extracted.reportType;
-        report.company = extracted.company;
-        report.doctorFullName = extracted.doctorFullName;
-        report.doctorIdentityCard = extracted.doctorIdentityCard;
-        report.doctorMs = extracted.doctorMs;
-        report.doctorComezu = extracted.doctorComezu;
-        report.doctorSpecialty = extracted.doctorSpecialty;
-        report.admissionDiagnosis = extracted.admissionDiagnosis;
-        report.medicalReport = extracted.medicalReport;
-        report.dischargeDiagnosis = extracted.dischargeDiagnosis;
-        report.reportDate = extracted.reportDate;
-        report.reportTime = extracted.reportTime;
-        report.status = MedicalReportExtractionStatus.EXTRACTED;
-      }
-
-      report.errorMessage = null;
-      await this.medicalReportRepo.save(report);
-    } catch (error) {
-      const errMsg = error instanceof Error ? error.message : String(error);
-      this.logger.error(
-        `Error en extracción en segundo plano de informe médico para eventualidad ${eventualityId}: ${errMsg}`,
-      );
-
-      try {
-        const report = await this.medicalReportRepo.findOne({
-          where: { eventualityId },
-        });
-        if (report && report.status !== MedicalReportExtractionStatus.EDITED) {
-          report.status = MedicalReportExtractionStatus.FAILED;
-          report.errorMessage = errMsg;
-          await this.medicalReportRepo.save(report);
-        }
-      } catch (saveError) {
-        this.logger.error(
-          `No se pudo actualizar estado FAILED del informe médico para eventualidad ${eventualityId}`,
-          saveError,
-        );
-      }
-    }
+    return this.eventualityClinicalAttentionService.extractMedicalReportInBackground(
+      eventualityId,
+      source,
+      mimeType,
+    );
   }
 
   /**
@@ -501,69 +344,14 @@ export class EventualitiesService {
   }
 
   /**
-   * Permite editar o completar manualmente los datos del informe médico de una eventualidad.
+   * Permite editar o completar manualmente los datos del informe médico delegando al sub-servicio.
    */
   async updateMedicalReportData(
     id: string,
     dto: UpdateMedicalReportDataDto,
+    userId?: string,
   ): Promise<EventualityMedicalReport> {
-    const eventuality = await this.eventualityRepo.findOne({ where: { id } });
-    if (!eventuality) {
-      throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
-    }
-
-    let report = await this.medicalReportRepo.findOne({
-      where: { eventualityId: id },
-    });
-
-    if (!report) {
-      report = this.medicalReportRepo.create({
-        eventualityId: id,
-      });
-    }
-
-    if (dto.reportType !== undefined) report.reportType = dto.reportType;
-    if (dto.company !== undefined) report.company = dto.company;
-    if (dto.doctorFullName !== undefined) report.doctorFullName = dto.doctorFullName;
-    if (dto.doctorIdentityCard !== undefined) report.doctorIdentityCard = dto.doctorIdentityCard;
-    if (dto.doctorMs !== undefined) report.doctorMs = dto.doctorMs;
-    if (dto.doctorComezu !== undefined) report.doctorComezu = dto.doctorComezu;
-    if (dto.doctorSpecialty !== undefined) report.doctorSpecialty = dto.doctorSpecialty;
-    if (dto.admissionDiagnosis !== undefined) report.admissionDiagnosis = dto.admissionDiagnosis;
-    if (dto.medicalReport !== undefined) report.medicalReport = dto.medicalReport;
-    if (dto.dischargeDiagnosis !== undefined) report.dischargeDiagnosis = dto.dischargeDiagnosis;
-    if (dto.reportDate !== undefined) report.reportDate = dto.reportDate;
-    if (dto.reportTime !== undefined) report.reportTime = dto.reportTime;
-
-    if (dto.primaryCie10Code !== undefined) report.primaryCie10Code = dto.primaryCie10Code;
-    if (dto.secondaryCie10Codes !== undefined)
-      report.secondaryCie10Codes = dto.secondaryCie10Codes ?? [];
-    if (dto.reasonForConsultation !== undefined)
-      report.reasonForConsultation = dto.reasonForConsultation;
-    if (dto.currentIllness !== undefined) report.currentIllness = dto.currentIllness;
-    if (dto.physicalExam !== undefined) report.physicalExam = dto.physicalExam;
-    if (dto.generalTreatmentNotes !== undefined)
-      report.generalTreatmentNotes = dto.generalTreatmentNotes;
-    if (dto.doctorId !== undefined) {
-      report.doctorId = dto.doctorId;
-      if (dto.doctorId && !eventuality.doctorId) {
-        eventuality.doctorId = dto.doctorId;
-        await this.eventualityRepo.save(eventuality);
-      }
-    }
-    if (dto.signedAt !== undefined) {
-      report.signedAt = dto.signedAt ? new Date(dto.signedAt) : null;
-    }
-
-    if (dto.medicalReportNotes !== undefined) {
-      eventuality.medicalReportNotes = dto.medicalReportNotes;
-      await this.eventualityRepo.save(eventuality);
-    }
-
-    report.status = MedicalReportExtractionStatus.EDITED;
-    report.errorMessage = null;
-
-    return this.medicalReportRepo.save(report);
+    return this.eventualityClinicalAttentionService.updateMedicalReportData(id, dto, userId);
   }
 
   /**
@@ -595,7 +383,7 @@ export class EventualitiesService {
   }> {
     const eventuality = await this.eventualityRepo.findOne({
       where: { id },
-      relations: ['coveragePeriod'],
+      relations: ['coveragePeriod', 'person'],
     });
 
     if (!eventuality) {
@@ -605,7 +393,8 @@ export class EventualitiesService {
     if (
       eventuality.status !== EventualityStatus.WAITING_INVOICE &&
       eventuality.status !== EventualityStatus.UNDER_ADMIN_REVIEW &&
-      eventuality.status !== EventualityStatus.CLINIC_PROCESS
+      eventuality.status !== EventualityStatus.CLINIC_PROCESS &&
+      eventuality.status !== EventualityStatus.SCHEDULED
     ) {
       throw new BadRequestException(
         `No se puede procesar hoja de consumo en estado ${eventuality.status}.`,
@@ -964,126 +753,10 @@ export class EventualitiesService {
   }
 
   /**
-   * Permite al personal administrativo editar, auditar, agregar o eliminar insumos,
-   * y opcionalmente cambiar la fecha de la tasa de cambio para recalcular.
+   * Actualiza insumos de hoja de consumo delegando al sub-servicio de finalización.
    */
   async updateExtractionDetails(id: string, dto: UpdateExtractionDetailsDto): Promise<Eventuality> {
-    let newRateFromDate: number | null = null;
-    let resolvedDateStr: string | null = null;
-
-    if (dto.exchangeRateDate) {
-      const rateRecord = await this.exchangeRateService.getLatestExchangeRateOnOrBefore(
-        dto.exchangeRateDate,
-      );
-      if (!rateRecord || !rateRecord.rateUsd || Number(rateRecord.rateUsd) <= 0) {
-        throw new BadRequestException(
-          `No se encontró una tasa de cambio BCV disponible para la fecha "${dto.exchangeRateDate}".`,
-        );
-      }
-      newRateFromDate = Number(rateRecord.rateUsd);
-      resolvedDateStr = formatToISODateString(rateRecord.date ?? dto.exchangeRateDate);
-    }
-
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      const eventuality = await manager.getRepository(Eventuality).findOne({
-        where: { id },
-      });
-      if (!eventuality) {
-        throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
-      }
-
-      if (
-        eventuality.status !== EventualityStatus.UNDER_ADMIN_REVIEW &&
-        eventuality.status !== EventualityStatus.WAITING_INVOICE &&
-        eventuality.status !== EventualityStatus.CLINIC_PROCESS
-      ) {
-        throw new BadRequestException(
-          `No se pueden editar insumos en estado ${eventuality.status}.`,
-        );
-      }
-
-      if (newRateFromDate !== null && resolvedDateStr !== null) {
-        eventuality.exchangeRateDate = resolvedDateStr;
-        eventuality.appliedExchangeRate = newRateFromDate;
-        eventuality.consumptionCurrency = 'Bs';
-      }
-
-      const effectiveRate =
-        eventuality.appliedExchangeRate && Number(eventuality.appliedExchangeRate) > 0
-          ? Number(eventuality.appliedExchangeRate)
-          : null;
-
-      const detailRepo = manager.getRepository(EventualityExtractionDetail);
-
-      // Reemplazar o actualizar los renglones
-      await detailRepo.delete({ eventualityId: id });
-
-      let newTotalCost = 0;
-      const newItems = dto.items.map((it) => {
-        let unitCostBs: number | null =
-          it.unitCostBs !== undefined && it.unitCostBs !== null ? Number(it.unitCostBs) : null;
-        let totalCostBs: number | null =
-          unitCostBs !== null ? Number((it.quantity * unitCostBs).toFixed(2)) : null;
-
-        let unitCostUsd = it.unitCost !== undefined ? Number(it.unitCost) : 0;
-        let lineTotal = Number((it.quantity * unitCostUsd).toFixed(2));
-
-        if (unitCostBs !== null && effectiveRate) {
-          unitCostUsd = Number((unitCostBs / effectiveRate).toFixed(2));
-          lineTotal = Number((totalCostBs! / effectiveRate).toFixed(2));
-        } else if (
-          unitCostBs === null &&
-          eventuality.consumptionCurrency === 'Bs' &&
-          effectiveRate
-        ) {
-          unitCostBs = Number((unitCostUsd * effectiveRate).toFixed(2));
-          totalCostBs = Number((lineTotal * effectiveRate).toFixed(2));
-        }
-
-        const itemStatus = it.status ?? ExtractionStatus.EDITED;
-        if (itemStatus !== ExtractionStatus.REMOVED) {
-          newTotalCost += lineTotal;
-        }
-        const lineSale = Number((lineTotal * Number(eventuality.appliedFactor)).toFixed(2));
-
-        return detailRepo.create({
-          eventualityId: id,
-          itemName: it.itemName,
-          quantity: it.quantity,
-          unitCost: unitCostUsd,
-          totalCost: lineTotal,
-          unitCostBs,
-          totalCostBs,
-          calculatedSalePrice: lineSale,
-          category: it.category,
-          status: itemStatus,
-        });
-      });
-
-      const savedItems = await detailRepo.save(newItems);
-
-      newTotalCost = Number(newTotalCost.toFixed(2));
-      const newCoverageDeducted = Number(
-        (newTotalCost * Number(eventuality.appliedFactor)).toFixed(2),
-      );
-
-      // Ajustar reserva de cobertura con el nuevo total auditado
-      const oldLocked = Number(eventuality.reservedCoverageAmount);
-      await this.coveragePeriodService.updateLockedCoverageAmount(
-        eventuality.coveragePeriodId,
-        oldLocked,
-        newCoverageDeducted,
-        manager,
-      );
-
-      eventuality.totalCost = newTotalCost;
-      eventuality.totalCoverageDeducted = newCoverageDeducted;
-      eventuality.reservedCoverageAmount = newCoverageDeducted;
-
-      const savedEventuality = await manager.getRepository(Eventuality).save(eventuality);
-      savedEventuality.extractionDetails = savedItems;
-      return savedEventuality;
-    });
+    return this.eventualityFinalizationService.updateExtractionDetails(id, dto);
   }
 
   /**
@@ -1253,157 +926,10 @@ export class EventualitiesService {
   }
 
   /**
-   * Finaliza y liquida la emergencia:
-   * 1. Consolida los 3 movimientos en eventuality_movements (Medicamentos, Materiales, Servicios).
-   * 2. Libera el saldo bloqueado preventivo y descuenta el saldo definitivo en contract_coverage_periods.
-   * 3. Pasa la eventualidad a estado CLOSED.
+   * Finaliza y liquida la eventualidad delegando al sub-servicio de finalización.
    */
   async finalizeEmergency(id: string): Promise<Eventuality> {
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      const eventuality = await manager.getRepository(Eventuality).findOne({
-        where: { id },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!eventuality) {
-        throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
-      }
-
-      if (
-        eventuality.status !== EventualityStatus.UNDER_ADMIN_REVIEW &&
-        eventuality.status !== EventualityStatus.WAITING_INVOICE
-      ) {
-        throw new BadRequestException(
-          `Solo eventualidades en espera de factura o revisión administrativa pueden liquidarse (estado actual: ${eventuality.status}).`,
-        );
-      }
-
-      // 0. Validar existencia de factura fiscal de la clínica proveedora (obligatoria para Emergencia y Hospitalización)
-      const providerInvoices = await manager.getRepository(EventualityProviderInvoice).find({
-        where: { eventualityId: id },
-      });
-      const isInvoiceMandatory =
-        eventuality.type === EventualityType.EMERGENCY ||
-        eventuality.type === EventualityType.HOSPITALIZATION;
-      if (isInvoiceMandatory && (!providerInvoices || providerInvoices.length === 0)) {
-        throw new BadRequestException(
-          'Debe registrar al menos una factura fiscal del proveedor antes de liquidar la eventualidad.',
-        );
-      }
-
-      // 1. Obtener insumos activos
-      const items = await manager.getRepository(EventualityExtractionDetail).find({
-        where: { eventualityId: id },
-      });
-
-      const activeItems = items.filter((i) => i.status !== ExtractionStatus.REMOVED);
-
-      const medCost = activeItems
-        .filter((i) => i.category === ConsumptionCategory.MEDICAMENTO)
-        .reduce((sum, i) => sum + Number(i.totalCost), 0);
-
-      const matCost = activeItems
-        .filter((i) => i.category === ConsumptionCategory.MATERIAL)
-        .reduce((sum, i) => sum + Number(i.totalCost), 0);
-
-      const servCost = activeItems
-        .filter((i) => i.category === ConsumptionCategory.SERVICIO)
-        .reduce((sum, i) => sum + Number(i.totalCost), 0);
-
-      const factor = Number(eventuality.appliedFactor);
-
-      const medCoverage = Number((medCost * factor).toFixed(2));
-      const matCoverage = Number((matCost * factor).toFixed(2));
-      const servCoverage = Number((servCost * factor).toFixed(2));
-
-      const totalCoverageToDeduct = Number((medCoverage + matCoverage + servCoverage).toFixed(2));
-      const totalCost = Number((medCost + matCost + servCost).toFixed(2));
-
-      // 2. Crear los 3 movimientos en eventuality_movements
-      const movementRepo = manager.getRepository(EventualityMovement);
-      await movementRepo.delete({ eventualityId: id });
-
-      const movementsToSave: EventualityMovement[] = [];
-
-      if (medCost > 0) {
-        movementsToSave.push(
-          movementRepo.create({
-            eventualityId: id,
-            coveragePeriodId: eventuality.coveragePeriodId,
-            category: MovementCategory.MEDICAMENTO,
-            description: `Consumo de Medicamentos (${eventuality.claimNumber})`,
-            costAmount: Number(medCost.toFixed(2)),
-            coverageDeductedAmount: medCoverage,
-            consumesLimit: false,
-          }),
-        );
-      }
-
-      if (matCost > 0) {
-        movementsToSave.push(
-          movementRepo.create({
-            eventualityId: id,
-            coveragePeriodId: eventuality.coveragePeriodId,
-            category: MovementCategory.MATERIAL,
-            description: `Consumo de Materiales e Insumos (${eventuality.claimNumber})`,
-            costAmount: Number(matCost.toFixed(2)),
-            coverageDeductedAmount: matCoverage,
-            consumesLimit: false,
-          }),
-        );
-      }
-
-      if (servCost > 0) {
-        movementsToSave.push(
-          movementRepo.create({
-            eventualityId: id,
-            coveragePeriodId: eventuality.coveragePeriodId,
-            category: MovementCategory.SERVICIO,
-            description: `Servicios y Atención de Emergencia (${eventuality.claimNumber})`,
-            costAmount: Number(servCost.toFixed(2)),
-            coverageDeductedAmount: servCoverage,
-            consumesLimit: false,
-          }),
-        );
-      }
-
-      // Si no hubo desglose detallado de insumos pero hubo costo global registrado
-      if (movementsToSave.length === 0 && totalCost > 0) {
-        movementsToSave.push(
-          movementRepo.create({
-            eventualityId: id,
-            coveragePeriodId: eventuality.coveragePeriodId,
-            category: MovementCategory.FACTURA_GLOBAL,
-            description: `Liquidación de Emergencia (${eventuality.claimNumber})`,
-            costAmount: totalCost,
-            coverageDeductedAmount: totalCoverageToDeduct,
-            consumesLimit: false,
-          }),
-        );
-      }
-
-      if (movementsToSave.length > 0) {
-        await movementRepo.save(movementsToSave);
-      }
-
-      // 3. Liberar reserva y descontar cobertura definitiva en el período
-      const lockedToRelease = Number(eventuality.reservedCoverageAmount);
-      await this.coveragePeriodService.releaseAndDeductCoverage(
-        eventuality.coveragePeriodId,
-        lockedToRelease,
-        totalCoverageToDeduct,
-        manager,
-      );
-
-      // 4. Actualizar estado y totales de la eventualidad
-      eventuality.totalCost = totalCost;
-      eventuality.totalCoverageDeducted = totalCoverageToDeduct;
-      eventuality.reservedCoverageAmount = 0.0;
-      eventuality.status = EventualityStatus.CLOSED;
-      eventuality.closedAt = new Date();
-
-      return manager.getRepository(Eventuality).save(eventuality);
-    });
+    return this.eventualityFinalizationService.finalizeEmergency(id);
   }
 
   /**
@@ -1792,6 +1318,17 @@ export class EventualitiesService {
       const validatedService = srvId
         ? await assertServiceCoveredForAffiliation(manager, cp, srvId)
         : null;
+      const freqResult = srvId
+        ? await this.serviceFrequencyService.assertWithinFrequencyLimit({
+            em: manager,
+            contractPerson: cp,
+            coveragePeriodId: period.id,
+            eventualityType: EventualityType.APS,
+            medicalServiceIds: [srvId],
+            overrideFrequencyLimit: dto.overrideFrequencyLimit,
+            frequencyOverrideReason: dto.frequencyOverrideReason,
+          })
+        : { overrideNote: null };
 
       const effectivePlan = cp.plan ?? cp.person?.plan;
       const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
@@ -1860,9 +1397,10 @@ export class EventualitiesService {
         reservedCoverageAmount: lockedAmount,
         totalCost: estimatedCost,
         totalCoverageDeducted: lockedAmount,
-        notes: dto.notes,
+        notes: [dto.notes, freqResult.overrideNote].filter(Boolean).join('\n') || undefined,
         parentEventualityId: dto.parentEventualityId || null,
         doctorId,
+        medicalServiceId: validatedService?.id ?? srvId ?? null,
       });
 
       const saved = await manager.getRepository(Eventuality).save(eventuality);
@@ -1888,289 +1426,17 @@ export class EventualitiesService {
   }
 
   /**
-   * Crea una eventualidad derivada (STUDY, CONSULTATION, HOSPITALIZATION) a partir de solicitudes pendientes.
+   * Crea una eventualidad derivada delegando al sub-servicio de estudios/derivaciones.
    */
   async createFromRequests(dto: CreateFromRequestsDto): Promise<Eventuality> {
-    if (dto.type === EventualityType.HOSPITALIZATION) {
-      const requests = await this.serviceRequestRepo.find({
-        where: dto.requestIds.map((id) => ({ id })),
-      });
-      if (requests.length === 0) {
-        throw new NotFoundException('No se encontraron las solicitudes especificadas.');
-      }
-      const first = requests[0];
-      return this.requestHospitalization({
-        personId: first.personId,
-        contractPersonId: first.contractPersonId,
-        clinicName: dto.clinicName || 'Centro Médico Prestador',
-        admissionReason:
-          dto.notes || `Hospitalización derivada de orden médica (${first.serviceName})`,
-        admissionDate: dto.admissionDate,
-        doctorId: dto.doctorId,
-        parentEventualityId: first.eventualityId,
-        serviceRequestIds: dto.requestIds,
-        notes: dto.notes,
-      });
-    }
-
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      const requests = await manager.getRepository(EventualityServiceRequest).find({
-        where: dto.requestIds.map((id) => ({ id })),
-        relations: ['medicalService'],
-      });
-
-      if (requests.length === 0) {
-        throw new NotFoundException('No se encontraron las solicitudes especificadas.');
-      }
-
-      // Validar que todas estén PENDING
-      for (const req of requests) {
-        if (req.status !== ServiceRequestStatus.PENDING) {
-          throw new BadRequestException(
-            `La solicitud "${req.serviceName}" ya fue procesada o cancelada.`,
-          );
-        }
-      }
-
-      const first = requests[0];
-      const personId = first.personId;
-      const contractPersonId = first.contractPersonId;
-      const parentEventualityId = first.eventualityId;
-
-      // Verificar que pertenezcan a la misma persona
-      for (const req of requests) {
-        if (req.personId !== personId || req.contractPersonId !== contractPersonId) {
-          throw new BadRequestException(
-            'Todas las solicitudes a agrupar deben pertenecer al mismo paciente.',
-          );
-        }
-      }
-
-      const person = await manager.getRepository(Person).findOne({ where: { id: personId } });
-      const cp = await manager.getRepository(ContractPerson).findOne({
-        where: { id: contractPersonId },
-        relations: ['contract', 'plan', 'person', 'person.plan'],
-      });
-
-      if (!person || !cp || !cp.contract || cp.contract.status !== ContractStatus.ACTIVE) {
-        throw new BadRequestException('El afiliado no posee contrato activo vigente.');
-      }
-
-      const period = await this.coveragePeriodService.getOrCreateActivePeriod(cp.id, manager);
-      const serviceIdsToValidate = Array.from(
-        new Set([
-          ...(dto.medicalServiceIds ?? []),
-          ...(dto.medicalServiceId ? [dto.medicalServiceId] : []),
-          ...requests.map((r) => r.medicalServiceId).filter((id): id is string => Boolean(id)),
-        ]),
-      );
-
-      const validatedServicesMap = new Map<string, MedicalService>();
-      for (const srvId of serviceIdsToValidate) {
-        const validatedSrv = await assertServiceCoveredForAffiliation(manager, cp, srvId);
-        validatedServicesMap.set(srvId, validatedSrv);
-      }
-      const fallbackValidatedService = dto.medicalServiceId
-        ? (validatedServicesMap.get(dto.medicalServiceId) ?? null)
-        : null;
-
-      const effectivePlan = cp.plan ?? cp.person?.plan;
-      const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
-      const globalFactor = await this.systemSettingsService.getNumeric(
-        'DEFAULT_SERVICE_PRICE_FACTOR',
-        2.0,
-      );
-      const appliedFactor = planFactor ?? globalFactor;
-
-      // Calcular costo pre-cargado de los servicios
-      let calculatedTotalCost = 0;
-      const itemsToPreload: Array<{ name: string; cost: number; salePrice: number }> = [];
-
-      for (const req of requests) {
-        const srv =
-          req.medicalService ??
-          (req.medicalServiceId ? validatedServicesMap.get(req.medicalServiceId) : undefined) ??
-          fallbackValidatedService;
-        const itemCost = srv && Number(srv.cost) > 0 ? Number(srv.cost) : 0;
-        const itemSale =
-          srv && Number(srv.salePrice) > 0
-            ? Number(srv.salePrice)
-            : Number((itemCost * appliedFactor).toFixed(2));
-        calculatedTotalCost += itemCost;
-        itemsToPreload.push({
-          name: req.serviceName,
-          cost: itemCost,
-          salePrice: itemSale,
-        });
-      }
-
-      const estimatedCost =
-        dto.estimatedCost !== undefined ? Number(dto.estimatedCost) : calculatedTotalCost;
-      const coverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
-
-      const claimResult = await generateClaimNumber(manager);
-      const claimNumber = claimResult.claimNumber;
-
-      if (coverageToLock > 0 && Number(period.remainingCoverage) >= coverageToLock) {
-        await this.coveragePeriodService.lockCoverageAmount(period.id, coverageToLock, manager);
-      }
-
-      const childEventuality = manager.getRepository(Eventuality).create({
-        claimNumber,
-        type: dto.type,
-        status:
-          dto.type === EventualityType.HOSPITALIZATION
-            ? EventualityStatus.CLINIC_PROCESS
-            : EventualityStatus.SCHEDULED,
-        requiresApproval: false,
-        personId,
-        contractPersonId,
-        coveragePeriodId: period.id,
-        clinicName: dto.clinicName || 'Centro Médico Prestador',
-        admissionDate: dto.admissionDate ? new Date(dto.admissionDate) : new Date(),
-        appliedFactor,
-        reservedCoverageAmount: coverageToLock,
-        totalCost: estimatedCost,
-        totalCoverageDeducted: coverageToLock,
-        notes: dto.notes || `Derivado de la atención APS #${parentEventualityId}`,
-        parentEventualityId,
-        doctorId: dto.doctorId || null,
-      });
-
-      const savedChild = await manager.getRepository(Eventuality).save(childEventuality);
-
-      // Pre-cargar servicios en la Hoja de Consumo
-      if (itemsToPreload.length > 0) {
-        const detailRepo = manager.getRepository(EventualityExtractionDetail);
-        const details = itemsToPreload.map((it) =>
-          detailRepo.create({
-            eventualityId: savedChild.id,
-            category: ConsumptionCategory.SERVICIO,
-            itemName: it.name,
-            quantity: 1,
-            unitCost: it.cost,
-            totalCost: it.cost,
-            calculatedSalePrice: it.salePrice,
-            status: ExtractionStatus.ADDED,
-          }),
-        );
-        await detailRepo.save(details);
-      }
-
-      // Marcar las solicitudes como CONVERTED
-      const now = new Date();
-      for (const req of requests) {
-        req.status = ServiceRequestStatus.CONVERTED;
-        req.childEventualityId = savedChild.id;
-        req.convertedAt = now;
-      }
-      await manager.getRepository(EventualityServiceRequest).save(requests);
-
-      savedChild.person = person;
-      savedChild.contractPerson = cp;
-      savedChild.coveragePeriod = period;
-      return savedChild;
-    });
+    return this.eventualityStudyService.createFromRequests(dto);
   }
 
   /**
-   * Crea una eventualidad de forma general (STUDY, CONSULTATION, HOSPITALIZATION, etc.).
+   * Crea una eventualidad general delegando al sub-servicio de estudios/admisión.
    */
   async createGeneralEventuality(dto: CreateGeneralEventualityDto): Promise<Eventuality> {
-    if (dto.type === EventualityType.HOSPITALIZATION) {
-      return this.requestHospitalization({
-        personId: dto.personId,
-        contractPersonId: dto.contractPersonId,
-        clinicName: dto.clinicName || 'Centro Médico Prestador',
-        admissionReason: dto.notes || 'Hospitalización médica',
-        admissionDate: dto.admissionDate,
-        doctorId: dto.doctorId,
-        parentEventualityId: dto.parentEventualityId,
-        notes: dto.notes,
-      });
-    }
-
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      const person = await manager.getRepository(Person).findOne({ where: { id: dto.personId } });
-      if (!person) throw new NotFoundException(`Persona con ID "${dto.personId}" no encontrada.`);
-
-      const cp = await manager.getRepository(ContractPerson).findOne({
-        where: { id: dto.contractPersonId },
-        relations: ['contract', 'plan', 'person', 'person.plan'],
-      });
-      if (!cp || !cp.contract || cp.contract.status !== ContractStatus.ACTIVE) {
-        throw new BadRequestException('El afiliado no posee un contrato activo.');
-      }
-
-      const period = await this.coveragePeriodService.getOrCreateActivePeriod(cp.id, manager);
-      let doctor: Doctor | null = null;
-      if (dto.doctorId) {
-        doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
-      }
-
-      const srvId =
-        dto.medicalServiceId ||
-        (dto.type !== EventualityType.EMERGENCY ? doctor?.defaultMedicalServiceId : null) ||
-        null;
-      const validatedService = srvId
-        ? await assertServiceCoveredForAffiliation(manager, cp, srvId)
-        : null;
-
-      const effectivePlan = cp.plan ?? cp.person?.plan;
-      const planFactor = effectivePlan?.profitFactor ? Number(effectivePlan.profitFactor) : null;
-      const globalFactor = await this.systemSettingsService.getNumeric(
-        'DEFAULT_SERVICE_PRICE_FACTOR',
-        2.0,
-      );
-      const appliedFactor = planFactor ?? globalFactor;
-
-      const estimatedCost =
-        dto.estimatedCost !== undefined
-          ? Number(dto.estimatedCost)
-          : validatedService && Number(validatedService.cost) > 0
-            ? Number(validatedService.cost)
-            : 0;
-      const coverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
-
-      if (coverageToLock > 0 && Number(period.remainingCoverage) < coverageToLock) {
-        throw new BadRequestException(
-          'Saldo insuficiente en la póliza para reservar este servicio.',
-        );
-      }
-
-      const claimResult = await generateClaimNumber(manager);
-      if (coverageToLock > 0) {
-        await this.coveragePeriodService.lockCoverageAmount(period.id, coverageToLock, manager);
-      }
-
-      const initialStatus =
-        dto.type === EventualityType.APS
-          ? EventualityStatus.DOCTOR_QUEUE
-          : dto.type === EventualityType.EMERGENCY || dto.type === EventualityType.HOSPITALIZATION
-            ? EventualityStatus.CLINIC_PROCESS
-            : EventualityStatus.SCHEDULED;
-
-      const evt = manager.getRepository(Eventuality).create({
-        claimNumber: claimResult.claimNumber,
-        type: dto.type,
-        status: initialStatus,
-        requiresApproval: false,
-        personId: person.id,
-        contractPersonId: cp.id,
-        coveragePeriodId: period.id,
-        clinicName: dto.clinicName || 'Centro Médico Prestador',
-        admissionDate: dto.admissionDate ? new Date(dto.admissionDate) : new Date(),
-        appliedFactor,
-        reservedCoverageAmount: coverageToLock,
-        totalCost: estimatedCost,
-        totalCoverageDeducted: coverageToLock,
-        notes: dto.notes,
-        parentEventualityId: dto.parentEventualityId || null,
-        doctorId: dto.doctorId || null,
-      });
-
-      return manager.getRepository(Eventuality).save(evt);
-    });
+    return this.eventualityStudyService.createGeneralEventuality(dto);
   }
 
   /**
@@ -2326,136 +1592,14 @@ export class EventualitiesService {
   }
 
   /**
-   * Guarda o completa la evaluación médica APS (Diagnóstico CIE-10, Tratamiento, Solicitudes).
+   * Guarda o completa la evaluación médica APS/CONSULTATION delegando al sub-servicio clínico.
    */
   async saveApsConsultation(
     eventualityId: string,
     dto: SaveApsConsultationDto,
     userId: string,
   ): Promise<Eventuality> {
-    return this.dataSource.transaction(async (manager: EntityManager) => {
-      const eventuality = await manager.getRepository(Eventuality).findOne({
-        where: { id: eventualityId },
-        relations: ['person', 'contractPerson'],
-      });
-      if (!eventuality)
-        throw new NotFoundException(`Eventualidad con ID "${eventualityId}" no encontrada.`);
-
-      const user = await manager.getRepository(User).findOne({
-        where: { id: userId },
-        relations: { doctor: true, role: { permissions: true } },
-      });
-      const permissions = user?.role?.permissions?.map((p) => p.name) || [];
-      if (
-        user?.doctor?.isMedicalAuditor ||
-        (permissions.includes('audit:medical') &&
-          !permissions.includes('attend:aps') &&
-          !permissions.includes('attend:consultations'))
-      ) {
-        throw new ForbiddenException(
-          'El perfil de Médico Auditor es de solo lectura y no permite redactar ni modificar informes médicos.',
-        );
-      }
-      const doctorId = dto.doctorId || eventuality.doctorId || user?.doctorId || null;
-
-      let doctor: Doctor | null = null;
-      if (doctorId) {
-        doctor = await manager.getRepository(Doctor).findOne({ where: { id: doctorId } });
-      }
-
-      // 1. Upsert informe médico
-      let report = await manager.getRepository(EventualityMedicalReport).findOne({
-        where: { eventualityId },
-      });
-
-      if (!report) {
-        report = manager.getRepository(EventualityMedicalReport).create({ eventualityId });
-      }
-
-      if (dto.primaryCie10Code !== undefined) report.primaryCie10Code = dto.primaryCie10Code;
-      if (dto.secondaryCie10Codes !== undefined)
-        report.secondaryCie10Codes = dto.secondaryCie10Codes;
-      if (dto.reasonForConsultation !== undefined)
-        report.reasonForConsultation = dto.reasonForConsultation;
-      if (dto.currentIllness !== undefined) report.currentIllness = dto.currentIllness;
-      if (dto.physicalExam !== undefined) report.physicalExam = dto.physicalExam;
-      if (dto.medicalReport !== undefined) report.medicalReport = dto.medicalReport;
-      if (dto.admissionDiagnosis !== undefined) report.admissionDiagnosis = dto.admissionDiagnosis;
-      if (dto.dischargeDiagnosis !== undefined) report.dischargeDiagnosis = dto.dischargeDiagnosis;
-      if (dto.generalTreatmentNotes !== undefined)
-        report.generalTreatmentNotes = dto.generalTreatmentNotes;
-
-      if (doctor) {
-        report.doctorId = doctor.id;
-        report.doctorFullName = `${doctor.firstName} ${doctor.lastName}`;
-        report.doctorIdentityCard = `${doctor.typeIdentityCard || 'V'}-${doctor.identityCard}`;
-        report.doctorMs = doctor.mpps;
-        report.doctorComezu = doctor.comezu;
-        report.doctorSpecialty = doctor.specialty;
-      }
-
-      if (dto.completeConsultation) {
-        report.signedAt = new Date();
-        report.status = MedicalReportExtractionStatus.EXTRACTED;
-        report.reportType = 'INFORME DE ATENCIÓN PRIMARIA EN SALUD (APS)';
-      }
-
-      await manager.getRepository(EventualityMedicalReport).save(report);
-
-      // 2. Renglones de tratamiento (Récipe)
-      if (dto.treatmentItems !== undefined) {
-        await manager.getRepository(EventualityTreatmentItem).delete({ eventualityId });
-        if (dto.treatmentItems.length > 0) {
-          const items = dto.treatmentItems.map((it, idx) =>
-            manager.getRepository(EventualityTreatmentItem).create({
-              eventualityId,
-              medicationName: it.medicationName,
-              presentation: it.presentation || null,
-              dosage: it.dosage,
-              frequency: it.frequency,
-              duration: it.duration,
-              administrationRoute: it.administrationRoute || null,
-              instructions: it.instructions || null,
-              sortOrder: it.sortOrder !== undefined ? it.sortOrder : idx,
-            }),
-          );
-          await manager.getRepository(EventualityTreatmentItem).save(items);
-        }
-      }
-
-      // 3. Solicitudes de servicios
-      if (dto.serviceRequests !== undefined && dto.serviceRequests.length > 0) {
-        const requests = dto.serviceRequests.map((sr) =>
-          manager.getRepository(EventualityServiceRequest).create({
-            eventualityId,
-            personId: eventuality.personId,
-            contractPersonId: eventuality.contractPersonId,
-            doctorId: doctor?.id || null,
-            requestType: sr.requestType,
-            status: ServiceRequestStatus.PENDING,
-            medicalServiceId: sr.medicalServiceId || null,
-            serviceName: sr.serviceName,
-            specialty: sr.specialty || null,
-            clinicalJustification: sr.clinicalJustification || null,
-            priority: sr.priority || 'NORMAL',
-          }),
-        );
-        await manager.getRepository(EventualityServiceRequest).save(requests);
-      }
-
-      // 4. Si se completa la consulta, avanzar estado a WAITING_INVOICE
-      if (dto.completeConsultation) {
-        eventuality.status = EventualityStatus.WAITING_INVOICE;
-        eventuality.dischargeDate = new Date();
-        if (doctor) eventuality.doctorId = doctor.id;
-        await manager.getRepository(Eventuality).save(eventuality);
-      } else if (doctor && !eventuality.doctorId) {
-        eventuality.doctorId = doctor.id;
-        await manager.getRepository(Eventuality).save(eventuality);
-      }
-
-      return this.findOne(eventualityId);
-    });
+    return this.eventualityClinicalAttentionService.saveApsConsultation(eventualityId, dto, userId);
   }
 
   /**

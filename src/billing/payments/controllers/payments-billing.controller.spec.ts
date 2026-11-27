@@ -1,9 +1,11 @@
+import 'reflect-metadata';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PaymentBillingController } from './payments-billing.controller';
 import { PaymentService } from '../services/payment.service';
 import { SurplusService } from '../services/surplus.service';
 import { ReceiptAnalysisService } from '../services/receipt-analysis.service';
 import { SurplusStatus } from '../entities/surplus.entity';
+import { PERMISSIONS_KEY } from '../../../auth/decorators';
 
 describe('PaymentBillingController', () => {
   let controller: PaymentBillingController;
@@ -41,6 +43,60 @@ describe('PaymentBillingController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('RBAC permissions hardening', () => {
+    it('restricts approvePayment to approve:payments and update:payments (without create permissions)', () => {
+      const perms = Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        PaymentBillingController.prototype.approvePayment,
+      );
+      expect(perms).toEqual(['approve:payments', 'update:payments']);
+      expect(perms).not.toContain('create:advisor-payments');
+      expect(perms).not.toContain('create:payments');
+    });
+
+    it('restricts rejectPayment to reject:payments and update:payments (without create permissions)', () => {
+      const perms = Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        PaymentBillingController.prototype.rejectPayment,
+      );
+      expect(perms).toEqual(['reject:payments', 'update:payments']);
+      expect(perms).not.toContain('create:advisor-payments');
+      expect(perms).not.toContain('create:payments');
+    });
+
+    it('restricts updatePaymentDate to update:payments (without create permissions)', () => {
+      const perms = Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        PaymentBillingController.prototype.updatePaymentDate,
+      );
+      expect(perms).toEqual(['update:payments']);
+      expect(perms).not.toContain('create:advisor-payments');
+      expect(perms).not.toContain('create:payments');
+    });
+  });
+
+  describe('payment state actions', () => {
+    it('delegates approvePayment to PaymentService', async () => {
+      mockPaymentService.approvePayment.mockResolvedValue({ id: 'p-1', status: 'COMPLETED' });
+      const result = await controller.approvePayment('p-1');
+      expect(mockPaymentService.approvePayment).toHaveBeenCalledWith('p-1');
+      expect(result).toEqual({ id: 'p-1', status: 'COMPLETED' });
+    });
+
+    it('delegates rejectPayment to PaymentService with reason', async () => {
+      mockPaymentService.rejectPayment.mockResolvedValue({ id: 'p-1', status: 'REJECTED' });
+      const result = await controller.rejectPayment('p-1', { reason: 'Referencia inválida' });
+      expect(mockPaymentService.rejectPayment).toHaveBeenCalledWith('p-1', 'Referencia inválida');
+      expect(result).toEqual({ id: 'p-1', status: 'REJECTED' });
+    });
+
+    it('delegates updatePaymentDate to PaymentService', async () => {
+      mockPaymentService.updatePaymentDate.mockResolvedValue({ id: 'p-1' });
+      await controller.updatePaymentDate('p-1', { paymentDate: '2026-11-27' });
+      expect(mockPaymentService.updatePaymentDate).toHaveBeenCalledWith('p-1', '2026-11-27');
+    });
   });
 
   describe('updateSurplusStatus', () => {
