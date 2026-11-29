@@ -10,6 +10,10 @@ import {
   EventualityServiceRequest,
   ServiceRequestStatus,
 } from '../entities/eventuality-service-request.entity';
+import {
+  EventualityTreatmentItem,
+  TreatmentApplicationMode,
+} from '../entities/eventuality-treatment-item.entity';
 
 export const EVENTUALITY_CLINICAL_RELATIONS = [
   'person',
@@ -154,6 +158,24 @@ export function mapTreatmentItemPayloads(eventualityId: string, dto: SaveApsCons
     duration: it.duration,
     administrationRoute: it.administrationRoute || null,
     instructions: it.instructions || null,
+    inventoryVariantId: it.inventoryVariantId || null,
+    applicationMode: it.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE,
+    quantityRequested: it.quantityRequested ?? null,
     sortOrder: it.sortOrder !== undefined ? it.sortOrder : idx,
+  }));
+}
+
+export function formatPrescriptionTreatmentItems(items: readonly EventualityTreatmentItem[]) {
+  return items.map((item) => ({
+    medicationName: item.medicationName,
+    presentation: item.presentation,
+    dosage: item.dosage,
+    frequency: item.frequency,
+    duration: item.duration,
+    administrationRoute: item.administrationRoute,
+    instructions: item.instructions,
+    applicationMode: item.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE,
+    isNursingOrder: item.applicationMode === TreatmentApplicationMode.NURSING_ORDER,
+    quantityRequested: item.quantityRequested ?? null,
   }));
 }

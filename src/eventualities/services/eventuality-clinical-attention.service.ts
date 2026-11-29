@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { AwsService } from '../../aws/aws.service';
 import {
@@ -9,27 +9,30 @@ import {
 import { Transactional } from '../../common/decorators/transactional.decorator';
 import { EntityNotFoundException } from '../../common/exceptions/domain-exceptions';
 import { Doctor } from '../../doctors/entities/doctor.entity';
+import { NursingOrdersCommandService } from '../../nursing/services/nursing-orders-command.service';
 import { SaveApsConsultationDto } from '../dto/save-aps-consultation.dto';
 import { UpdateMedicalReportDataDto } from '../dto/update-medical-report-data.dto';
 import { UploadMedicalReportDto } from '../dto/upload-medical-report.dto';
-import { Eventuality, EventualityStatus } from '../entities/eventuality.entity';
+import { Eventuality } from '../entities/eventuality.entity';
 import {
   EventualityMedicalReport,
   MedicalReportExtractionStatus,
 } from '../entities/eventuality-medical-report.entity';
-import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
 import {
   applyConsultationReportFields,
   applyExtractedMedicalReportResult,
   applyManualMedicalReportFields,
   EVENTUALITY_CLINICAL_RELATIONS,
-  mapTreatmentItemPayloads,
 } from '../helpers/eventuality-clinical-attention.helper';
 import {
+  applyConsultationOutcomeInTx,
   applyReportPersistenceAndTransition,
   assertReportUploadAllowed,
   assertUserClinicalOwnership,
+  replaceConsultationTreatmentItemsInTx,
+  syncManualReportEventualityMetadataInTx,
   syncPendingServiceRequests,
+  upsertProcessingMedicalReportInTx,
 } from '../helpers/eventuality-clinical-persistence.helper';
 import { EventualityOcrService } from './eventuality-ocr.service';
 
@@ -41,6 +44,8 @@ export class EventualityClinicalAttentionService {
     private readonly dataSource: DataSource,
     private readonly awsService: AwsService,
     private readonly eventualityOcrService: EventualityOcrService,
+    @Optional()
+    private readonly nursingOrdersCommandService?: NursingOrdersCommandService,
   ) {}
 
   /**
@@ -79,22 +84,18 @@ export class EventualityClinicalAttentionService {
     await reportRepo.save(report);
 
     if (dto.treatmentItems !== undefined) {
-      const itemRepo = em.getRepository(EventualityTreatmentItem);
-      await itemRepo.delete({ eventualityId });
-      const payloads = mapTreatmentItemPayloads(eventualityId, dto);
-      if (payloads.length > 0) await itemRepo.save(payloads.map((p) => itemRepo.create(p)));
+      const savedItems = await replaceConsultationTreatmentItemsInTx(em, eventualityId, dto);
+      await this.nursingOrdersCommandService?.syncOrderFromConsultation(
+        em,
+        eventuality,
+        savedItems,
+        dto.generalTreatmentNotes ?? report.generalTreatmentNotes,
+        doctor?.id ?? null,
+        userId,
+      );
     }
     await syncPendingServiceRequests(em, eventuality, doctor?.id ?? null, dto.serviceRequests);
-
-    if (dto.completeConsultation) {
-      eventuality.status = EventualityStatus.WAITING_INVOICE;
-      eventuality.dischargeDate = new Date();
-      if (doctor) eventuality.doctorId = doctor.id;
-      await evtRepo.save(eventuality);
-    } else if (doctor && !eventuality.doctorId) {
-      eventuality.doctorId = doctor.id;
-      await evtRepo.save(eventuality);
-    }
+    await applyConsultationOutcomeInTx(em, eventuality, dto, doctor);
 
     return (
       (await evtRepo.findOne({
@@ -162,19 +163,10 @@ export class EventualityClinicalAttentionService {
 
     const extractionSource = file ? file.buffer : savedEventuality.medicalReportUrl;
     if (extractionSource) {
-      const reportRepo = em.getRepository(EventualityMedicalReport);
-      const existing = await reportRepo.findOne({ where: { eventualityId: savedEventuality.id } });
-      const report = existing
-        ? Object.assign(existing, {
-            status: MedicalReportExtractionStatus.PROCESSING,
-            errorMessage: null,
-          })
-        : reportRepo.create({
-            eventualityId: savedEventuality.id,
-            status: MedicalReportExtractionStatus.PROCESSING,
-            errorMessage: null,
-          });
-      savedEventuality.medicalReport = await reportRepo.save(report);
+      savedEventuality.medicalReport = await upsertProcessingMedicalReportInTx(
+        em,
+        savedEventuality.id,
+      );
       registerPostCommitHook(() => {
         void this.extractMedicalReportInBackground(
           savedEventuality.id,
@@ -215,15 +207,7 @@ export class EventualityClinicalAttentionService {
       (await reportRepo.findOne({ where: { eventualityId: id } })) ??
       reportRepo.create({ eventualityId: id });
     applyManualMedicalReportFields(report, dto);
-
-    if (dto.doctorId && !eventuality.doctorId) {
-      eventuality.doctorId = dto.doctorId;
-      await evtRepo.save(eventuality);
-    }
-    if (dto.medicalReportNotes !== undefined) {
-      eventuality.medicalReportNotes = dto.medicalReportNotes;
-      await evtRepo.save(eventuality);
-    }
+    await syncManualReportEventualityMetadataInTx(em, eventuality, dto);
 
     report.status = MedicalReportExtractionStatus.EDITED;
     report.errorMessage = null;

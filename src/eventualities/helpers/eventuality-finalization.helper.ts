@@ -3,6 +3,7 @@ import { Eventuality, EventualityType } from '../entities/eventuality.entity';
 import {
   ConsumptionCategory,
   EventualityExtractionDetail,
+  ExtractionSourceType,
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
 import { MovementCategory } from '../entities/eventuality-movement.entity';
@@ -152,6 +153,7 @@ export function buildUpdatedExtractionPayloads(
       calculatedSalePrice: Number((lineTotal * Number(eventuality.appliedFactor)).toFixed(2)),
       category: it.category,
       status: itemStatus,
+      sourceType: prev?.sourceType ?? ExtractionSourceType.MANUAL,
       cutoffDate:
         it.cutoffDate !== undefined
           ? it.cutoffDate
@@ -166,4 +168,36 @@ export function buildUpdatedExtractionPayloads(
   });
 
   return { payloads, newTotalCost: Number(newTotalCost.toFixed(2)) };
+}
+
+/**
+ * Resume los renglones existentes provenientes de Inventario SIRCA para preservarlos intactos
+ * al editar la hoja de consumo y sumarlos al costo y cobertura total de la eventualidad.
+ */
+export function summarizePreservedSircaItems(prevItems: readonly EventualityExtractionDetail[]) {
+  const sircaItems = prevItems.filter((p) => p.sourceType === ExtractionSourceType.SIRCA_INVENTORY);
+  const sircaIds = new Set(sircaItems.map((p) => p.id));
+  const nonSircaItems = prevItems.filter(
+    (p) => p.sourceType !== ExtractionSourceType.SIRCA_INVENTORY,
+  );
+  const activeSircaItems = sircaItems.filter((p) => p.status !== ExtractionStatus.REMOVED);
+  const sircaTotalCost = Number(
+    activeSircaItems.reduce((acc, item) => acc + Number(item.totalCost || 0), 0).toFixed(2),
+  );
+  const sircaCoverage = Number(
+    activeSircaItems
+      .reduce((acc, item) => {
+        if (item.inventoryVariant?.product?.isCoveredByPolicy === false) return acc;
+        return acc + Number(item.calculatedSalePrice || 0);
+      }, 0)
+      .toFixed(2),
+  );
+
+  return {
+    sircaItems,
+    sircaIds,
+    nonSircaItems,
+    sircaTotalCost,
+    sircaCoverage,
+  };
 }

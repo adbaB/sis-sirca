@@ -24,7 +24,7 @@ import { UpdateInventoryProductDto } from '../dto/update-inventory-product.dto';
 import { UpdateInventoryVariantDto } from '../dto/update-inventory-variant.dto';
 import { InventoryCategoriesService } from '../services/inventory-categories.service';
 import { InventoryProductsService } from '../services/inventory-products.service';
-import { InventoryStockService } from '../services/inventory-stock.service';
+import { InventoryStockQueryService } from '../services/inventory-stock-query.service';
 import { InventoryVariantsService } from '../services/inventory-variants.service';
 
 @Controller('inventory')
@@ -33,13 +33,13 @@ export class InventoryProductsController {
     private readonly categoriesService: InventoryCategoriesService,
     private readonly productsService: InventoryProductsService,
     private readonly variantsService: InventoryVariantsService,
-    private readonly stockService: InventoryStockService,
+    private readonly stockQueryService: InventoryStockQueryService,
   ) {}
 
   @Get('kpis')
   @RequirePermissions('read:inventory', 'read:plans', 'attend:aps', 'create:eventualities')
   getKpis() {
-    return this.stockService.getKpiSummary();
+    return this.stockQueryService.getKpiSummary();
   }
 
   @Get('categories')

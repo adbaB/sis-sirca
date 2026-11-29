@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
 import {
@@ -24,6 +24,7 @@ import {
   buildMovementPayloads,
   buildUpdatedExtractionPayloads,
   sumExtractionCostsByCategory,
+  summarizePreservedSircaItems,
 } from '../helpers/eventuality-finalization.helper';
 
 const INVOICE_MANDATORY_TYPES: ReadonlySet<EventualityType> = new Set([
@@ -110,21 +111,34 @@ export class EventualityFinalizationService {
     }
 
     const detailRepo = em.getRepository(EventualityExtractionDetail);
-    const prevItems = await detailRepo.find({ where: { eventualityId: id } });
-    const prevById = new Map(prevItems.map((p) => [p.id, p]));
-    await detailRepo.delete({ eventualityId: id });
+    const prevItems = await detailRepo.find({
+      where: { eventualityId: id },
+      relations: { inventoryVariant: { product: true } },
+    });
+    const { sircaItems, sircaIds, nonSircaItems, sircaTotalCost, sircaCoverage } =
+      summarizePreservedSircaItems(prevItems);
+    const prevById = new Map(nonSircaItems.map((p) => [p.id, p]));
+    const nonSircaIds = nonSircaItems.map((p) => p.id).filter(Boolean);
+    if (nonSircaIds.length > 0) {
+      await detailRepo.delete({ id: In(nonSircaIds) });
+    }
 
+    const editableDtoItems = dto.items.filter((it) => !it.id || !sircaIds.has(it.id));
     const { payloads, newTotalCost } = buildUpdatedExtractionPayloads(
       eventuality,
-      dto.items,
+      editableDtoItems,
       prevById,
     );
-    const savedItems = await detailRepo.save(payloads.map((p) => detailRepo.create(p)));
+    const savedEditableItems =
+      payloads.length > 0 ? await detailRepo.save(payloads.map((p) => detailRepo.create(p))) : [];
 
-    const newCoverage = Number((newTotalCost * Number(eventuality.appliedFactor)).toFixed(2));
+    const combinedTotalCost = Number((newTotalCost + sircaTotalCost).toFixed(2));
+    const newCoverage = Number(
+      (newTotalCost * Number(eventuality.appliedFactor) + sircaCoverage).toFixed(2),
+    );
     const effectiveCoverage = await this.adjustLockedCoverage(em, eventuality, newCoverage);
 
-    eventuality.totalCost = newTotalCost;
+    eventuality.totalCost = combinedTotalCost;
     eventuality.totalCoverageDeducted = effectiveCoverage;
     eventuality.reservedCoverageAmount = effectiveCoverage;
     if (
@@ -135,7 +149,7 @@ export class EventualityFinalizationService {
     }
 
     const saved = await em.getRepository(Eventuality).save(eventuality);
-    saved.extractionDetails = savedItems;
+    saved.extractionDetails = [...sircaItems, ...savedEditableItems];
     return saved;
   }
 

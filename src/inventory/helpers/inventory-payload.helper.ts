@@ -1,9 +1,31 @@
 import type { CreateInventoryVariantInputDto } from '../dto/create-inventory-product.dto';
-import type { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
+import type { RegisterBatchEntryDto } from '../dto/inventory-stock.dto';
 import { InventoryBatchStatus } from '../entities/inventory-batch.entity';
-import type { InventoryMovementType } from '../entities/inventory-movement.entity';
+import type {
+  InventoryMovement,
+  InventoryMovementType,
+} from '../entities/inventory-movement.entity';
+import type { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import type { BoxConversionResult } from './inventory-conversion.helper';
 import { type FefoBatchAllocation, roundMoney, roundQuantity } from './inventory-domain.helper';
+
+export interface DeductStockFefoParams {
+  readonly variantId: string;
+  readonly quantity: number;
+  readonly movementType: InventoryMovementType;
+  readonly reasonOrNotes: string;
+  readonly userId?: string;
+  readonly eventualityId?: string;
+  readonly batchId?: string;
+  readonly excludeExpired?: boolean;
+}
+
+export interface DeductStockFefoResult {
+  readonly variant: InventoryProductVariant;
+  readonly movements: InventoryMovement[];
+  readonly weightedUnitCost: number;
+  readonly totalCost: number;
+}
 
 export function buildBatchEntryDefaultNote(
   dto: RegisterBatchEntryDto,
@@ -68,7 +90,9 @@ export interface ExitMovementParams {
   readonly allocation: FefoBatchAllocation;
   readonly stockBefore: number;
   readonly stockAfter: number;
-  readonly dto: RegisterStockExitDto;
+  readonly movementType: InventoryMovementType;
+  readonly eventualityId?: string;
+  readonly reasonOrNotes: string;
   readonly userId?: string;
 }
 
@@ -76,14 +100,14 @@ export function buildExitMovementPayload(params: ExitMovementParams) {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
-    movementType: params.dto.movementType,
+    movementType: params.movementType,
     quantity: params.allocation.deductQuantity,
     stockBefore: params.stockBefore,
     stockAfter: params.stockAfter,
     unitCost: params.allocation.unitCost,
-    eventualityId: params.dto.eventualityId ?? null,
+    eventualityId: params.eventualityId ?? null,
     performedByUserId: params.userId ?? null,
-    reasonOrNotes: params.dto.reasonOrNotes,
+    reasonOrNotes: params.reasonOrNotes,
   };
 }
 

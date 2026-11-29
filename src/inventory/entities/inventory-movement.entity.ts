@@ -16,6 +16,9 @@ export enum InventoryMovementType {
   ENTRY_INITIAL = 'ENTRY_INITIAL',
   ENTRY_PURCHASE = 'ENTRY_PURCHASE',
   ENTRY_ADJUSTMENT = 'ENTRY_ADJUSTMENT',
+  ENTRY_RETURN = 'ENTRY_RETURN',
+  QUARANTINE_IN = 'QUARANTINE_IN',
+  QUARANTINE_OUT = 'QUARANTINE_OUT',
   EXIT_NURSING_APPLICATION = 'EXIT_NURSING_APPLICATION',
   EXIT_DISPENSATION = 'EXIT_DISPENSATION',
   EXIT_EVENTUALITY = 'EXIT_EVENTUALITY',
@@ -28,13 +31,14 @@ export enum InventoryMovementType {
 @Index('IDX_inv_movements_batch_id', ['batchId'])
 @Index('IDX_inv_movements_eventuality_id', ['eventualityId'])
 @Index('IDX_inv_movements_user_id', ['performedByUserId'])
+@Index('IDX_inv_movements_created_type', ['createdAt', 'movementType'])
 @Check('CHK_inv_movements_quantity', '"quantity" > 0')
 @Check('CHK_inv_movements_stock_before', '"stock_before" >= 0')
 @Check('CHK_inv_movements_stock_after', '"stock_after" >= 0')
 @Check('CHK_inv_movements_unit_cost', '"unit_cost" >= 0')
 @Check(
   'CHK_inv_movements_type',
-  `"movement_type" IN ('ENTRY_INITIAL', 'ENTRY_PURCHASE', 'ENTRY_ADJUSTMENT', 'EXIT_NURSING_APPLICATION', 'EXIT_DISPENSATION', 'EXIT_EVENTUALITY', 'EXIT_ADJUSTMENT', 'EXIT_EXPIRED')`,
+  `"movement_type" IN ('ENTRY_INITIAL', 'ENTRY_PURCHASE', 'ENTRY_ADJUSTMENT', 'ENTRY_RETURN', 'QUARANTINE_IN', 'QUARANTINE_OUT', 'EXIT_NURSING_APPLICATION', 'EXIT_DISPENSATION', 'EXIT_EVENTUALITY', 'EXIT_ADJUSTMENT', 'EXIT_EXPIRED')`,
 )
 export class InventoryMovement {
   @PrimaryGeneratedColumn('uuid')

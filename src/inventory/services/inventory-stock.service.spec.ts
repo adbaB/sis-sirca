@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { InvalidDomainOperationException } from '../../common/exceptions';
 import { InventoryBatchStatus } from '../entities/inventory-batch.entity';
 import { InventoryMovementType } from '../entities/inventory-movement.entity';
-import { InventoryProductType } from '../entities/inventory-product.entity';
 import { InventoryStockService } from './inventory-stock.service';
 
 describe('InventoryStockService', () => {
@@ -244,42 +243,132 @@ describe('InventoryStockService', () => {
     ).rejects.toThrow(InvalidDomainOperationException);
   });
 
-  it('debe calcular KPIs de productos, alertas de stock y vencimientos', async () => {
-    variantRepo.find.mockResolvedValue([
-      {
-        id: 'v1',
-        currentStock: 0,
-        minStock: 10,
-        product: { id: 'p1', productType: InventoryProductType.MEDICAMENTO },
-      },
-      {
-        id: 'v2',
-        currentStock: 3,
-        minStock: 5,
-        product: { id: 'p1', productType: InventoryProductType.MEDICAMENTO },
-      },
-      {
-        id: 'v3',
-        currentStock: 50,
-        minStock: 10,
-        product: { id: 'p2', productType: InventoryProductType.MATERIAL_MEDICO },
-      },
-    ]);
-    batchRepo.find.mockResolvedValue([
-      { id: 'b1', availableQuantity: 5, expirationDate: '2020-01-01' },
-    ]);
+  it('debe trasladar lote ACTIVE a QUARANTINE descontando stock usable y luego liberarlo a ACTIVE', async () => {
+    const variant = { id: 'var-1', sku: 'AMOX-500', currentStock: 20 };
+    const batch = {
+      id: 'b-1',
+      variantId: 'var-1',
+      batchNumber: 'L-01',
+      availableQuantity: 8,
+      unitCost: 1.5,
+      expirationDate: '2029-01-01',
+      status: InventoryBatchStatus.ACTIVE,
+    };
 
-    const kpis = await service.getKpiSummary();
-    expect(kpis).toEqual({
-      totalProducts: 2,
-      totalVariants: 3,
-      medicationCount: 1,
-      materialCount: 1,
-      lowStockCount: 1,
-      outOfStockCount: 1,
-      expiringSoonBatchesCount: 0,
-      expiredBatchesCount: 1,
+    const variantTxRepo = {
+      findOne: vi.fn().mockResolvedValue(variant),
+      save: vi.fn(async (v) => v),
+    };
+    const batchTxRepo = {
+      findOne: vi.fn().mockResolvedValue(batch),
+      save: vi.fn(async (b) => b),
+    };
+    const movementTxRepo = {
+      create: vi.fn((m) => m),
+      save: vi.fn(async (m) => m),
+    };
+
+    mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryProductVariant') return variantTxRepo;
+      if (entity.name === 'InventoryBatch') return batchTxRepo;
+      return movementTxRepo;
     });
+
+    await service.updateBatchStatus(
+      'b-1',
+      { status: InventoryBatchStatus.QUARANTINE, reason: 'Inspección de empaque' },
+      'user-1',
+    );
+    expect(batch.status).toBe(InventoryBatchStatus.QUARANTINE);
+    expect(batch.availableQuantity).toBe(8);
+    expect(variant.currentStock).toBe(12);
+    expect(movementTxRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        movementType: InventoryMovementType.QUARANTINE_IN,
+        quantity: 8,
+        stockBefore: 20,
+        stockAfter: 12,
+      }),
+    );
+
+    await service.updateBatchStatus(
+      'b-1',
+      { status: InventoryBatchStatus.ACTIVE, reason: 'Aprobado por calidad' },
+      'user-1',
+    );
+    expect(batch.status).toBe(InventoryBatchStatus.ACTIVE);
+    expect(variant.currentStock).toBe(20);
+    expect(movementTxRepo.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        movementType: InventoryMovementType.QUARANTINE_OUT,
+        quantity: 8,
+        stockBefore: 12,
+        stockAfter: 20,
+      }),
+    );
+  });
+
+  it('debe calcular weightedUnitCost y totalCost en deductStockFefoWithinTransaction', async () => {
+    const variant = { id: 'var-1', sku: 'MED-02', currentStock: 10 };
+    const batches = [
+      {
+        id: 'b-1',
+        variantId: 'var-1',
+        batchNumber: 'L-1',
+        availableQuantity: 4,
+        unitCost: 2.0,
+        expirationDate: '2028-01-01',
+        status: InventoryBatchStatus.ACTIVE,
+        createdAt: new Date('2026-01-01T00:00:00Z'),
+      },
+      {
+        id: 'b-2',
+        variantId: 'var-1',
+        batchNumber: 'L-2',
+        availableQuantity: 6,
+        unitCost: 3.0,
+        expirationDate: '2028-06-01',
+        status: InventoryBatchStatus.ACTIVE,
+        createdAt: new Date('2026-02-01T00:00:00Z'),
+      },
+    ];
+
+    const variantTxRepo = {
+      findOne: vi.fn().mockResolvedValue(variant),
+      save: vi.fn(async (v) => v),
+    };
+    const batchTxRepo = {
+      find: vi.fn().mockResolvedValue(batches),
+      save: vi.fn(async (b) => b),
+    };
+    const movementTxRepo = {
+      create: vi.fn((m) => ({ id: `mov-${m.batchId}`, ...m })),
+      save: vi.fn(async (m) => m),
+    };
+    const externalEm = {
+      getRepository: vi.fn((entity: { name?: string }) => {
+        if (entity.name === 'InventoryProductVariant') return variantTxRepo;
+        if (entity.name === 'InventoryBatch') return batchTxRepo;
+        return movementTxRepo;
+      }),
+    };
+
+    const result = await service.deductStockFefoWithinTransaction(
+      externalEm as unknown as Parameters<typeof service.deductStockFefoWithinTransaction>[0],
+      {
+        variantId: 'var-1',
+        quantity: 6,
+        movementType: InventoryMovementType.EXIT_EVENTUALITY,
+        reasonOrNotes: 'Despacho eventualidad',
+        eventualityId: 'ev-1',
+        userId: 'user-1',
+      },
+    );
+
+    expect(result.movements).toHaveLength(2);
+    expect(result.totalCost).toBe(14);
+    expect(result.weightedUnitCost).toBe(2.33);
+    expect(variant.currentStock).toBe(4);
   });
 
   it('debe excluir lotes vencidos en salidas normales (EXIT_DISPENSATION) y permitirlos en EXIT_EXPIRED', async () => {

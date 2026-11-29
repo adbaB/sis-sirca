@@ -1,0 +1,104 @@
+import { normalizeDateOnly } from '../../common/utils/date.util';
+import { QueryAvailableVariantsDto } from '../dto/query-inventory.dto';
+import { InventoryBatchStatus } from '../entities/inventory-batch.entity';
+import { InventoryProductType } from '../entities/inventory-product.entity';
+import type { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
+import {
+  classifyExpirationStatus,
+  type ExpirationClassification,
+  roundQuantity,
+} from './inventory-domain.helper';
+import {
+  getVariantStockAlert,
+  normalizeSearchToken,
+  type StockAlertLevel,
+} from './inventory-search.helper';
+
+export interface AvailableInventoryVariantDto {
+  readonly id: string;
+  readonly productId: string;
+  readonly productCode: string;
+  readonly productName: string;
+  readonly productType: InventoryProductType;
+  readonly isCoveredByPolicy: boolean;
+  readonly sku: string;
+  readonly concentration: string | null;
+  readonly sizeOrGauge: string | null;
+  readonly presentation: string | null;
+  readonly administrationRoute: string | null;
+  readonly unitOfMeasure: string;
+  readonly currentStock: number;
+  readonly minStock: number;
+  readonly unitCost: number;
+  readonly salePrice: number | null;
+  readonly stockStatus: StockAlertLevel;
+  readonly nearestExpirationDate: string | null;
+  readonly expiringSoon: boolean;
+  readonly hasExpiringSoonBatch: boolean;
+  readonly expirationStatus: ExpirationClassification;
+  readonly activeIngredients: string[];
+}
+
+export function matchesAvailableVariantFilter(
+  v: InventoryProductVariant,
+  query: QueryAvailableVariantsDto,
+  token: string,
+): boolean {
+  if (!v.product || !v.product.isActive) return false;
+  if (query.productType && v.product.productType !== query.productType) return false;
+  if (!query.includeOutOfStock && roundQuantity(Number(v.currentStock)) <= 0) return false;
+  if (!token) return true;
+
+  const fields = [
+    v.product.name,
+    v.product.code,
+    ...(v.product.activeIngredients ?? []),
+    v.sku,
+    v.alternativeCode ?? '',
+    v.barcode ?? '',
+    v.concentration ?? '',
+    v.sizeOrGauge ?? '',
+  ];
+  return fields.some((field) => field && normalizeSearchToken(field).includes(token));
+}
+
+export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableInventoryVariantDto {
+  const activeBatches = (v.batches ?? [])
+    .filter((b) => b.status === InventoryBatchStatus.ACTIVE && Number(b.availableQuantity) > 0)
+    .map((b) => ({
+      date: normalizeDateOnly(b.expirationDate),
+      status: classifyExpirationStatus(b.expirationDate),
+    }));
+  const dated = activeBatches
+    .map((b) => b.date)
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  const nearestExpirationDate = dated[0] ?? null;
+  const expirationStatus = classifyExpirationStatus(nearestExpirationDate);
+  const hasExpiringSoonBatch = activeBatches.some((b) => b.status === 'EXPIRING_SOON');
+
+  return {
+    id: v.id,
+    productId: v.productId,
+    productCode: v.product?.code ?? '',
+    productName: v.product?.name ?? v.sku,
+    productType: v.product?.productType ?? InventoryProductType.MEDICAMENTO,
+    isCoveredByPolicy: v.product?.isCoveredByPolicy ?? true,
+    sku: v.sku,
+    concentration: v.concentration ?? null,
+    sizeOrGauge: v.sizeOrGauge ?? null,
+    presentation: v.presentation ?? null,
+    administrationRoute: v.administrationRoute ?? null,
+    unitOfMeasure: v.unitOfMeasure,
+    currentStock: roundQuantity(Number(v.currentStock)),
+    minStock: roundQuantity(Number(v.minStock)),
+    unitCost: Number(v.unitCost),
+    salePrice: v.salePrice !== null && v.salePrice !== undefined ? Number(v.salePrice) : null,
+    stockStatus: getVariantStockAlert(v.currentStock, v.minStock),
+    nearestExpirationDate,
+    expiringSoon: expirationStatus === 'EXPIRING_SOON' || hasExpiringSoonBatch,
+    hasExpiringSoonBatch,
+    expirationStatus,
+    activeIngredients: v.product?.activeIngredients ?? [],
+  };
+}

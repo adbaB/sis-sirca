@@ -9,6 +9,7 @@ import { Eventuality, EventualityStatus, EventualityType } from '../entities/eve
 import {
   ConsumptionCategory,
   EventualityExtractionDetail,
+  ExtractionSourceType,
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
 import { EventualityMovement } from '../entities/eventuality-movement.entity';
@@ -279,5 +280,91 @@ describe('EventualityFinalizationService', () => {
 
     expect(updated.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
     expect(updated.extractionDetails![0].medicalServiceId).toBe('srv-doppler');
+  });
+
+  it('preserves existing SIRCA_INVENTORY rows intact in updateExtractionDetails and includes their active amounts in totals', async () => {
+    const evt = {
+      id: 'evt-sirca-1',
+      type: EventualityType.EMERGENCY,
+      status: EventualityStatus.CLINIC_PROCESS,
+      appliedFactor: 2.0,
+      coveragePeriodId: 'period-1',
+      reservedCoverageAmount: 40,
+    } as Eventuality;
+
+    const sircaRow = {
+      id: 'eed-sirca-1',
+      eventualityId: 'evt-sirca-1',
+      sourceType: ExtractionSourceType.SIRCA_INVENTORY,
+      category: ConsumptionCategory.MEDICAMENTO,
+      itemName: 'Amoxicilina 500mg',
+      quantity: 2,
+      unitCost: 10,
+      totalCost: 20,
+      calculatedSalePrice: 40,
+      status: ExtractionStatus.ADDED,
+      inventoryVariantId: 'var-1',
+      inventoryMovementId: 'mov-1',
+    } as EventualityExtractionDetail;
+
+    const manualRow = {
+      id: 'eed-manual-1',
+      eventualityId: 'evt-sirca-1',
+      sourceType: ExtractionSourceType.MANUAL,
+      category: ConsumptionCategory.SERVICIO,
+      itemName: 'Consulta',
+      quantity: 1,
+      unitCost: 15,
+      totalCost: 15,
+      calculatedSalePrice: 30,
+      status: ExtractionStatus.ADDED,
+    } as EventualityExtractionDetail;
+
+    const deleteMock = vi.fn().mockResolvedValue({ affected: 1 });
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(EventualityExtractionDetail, {
+      find: vi.fn().mockResolvedValue([sircaRow, manualRow]),
+      delete: deleteMock,
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+
+    const updated = await service.updateExtractionDetails('evt-sirca-1', {
+      items: [
+        {
+          id: 'eed-sirca-1',
+          itemName: 'Intento de sobrescritura',
+          quantity: 99,
+          unitCost: 1,
+          category: ConsumptionCategory.MEDICAMENTO,
+        },
+        {
+          id: 'eed-manual-1',
+          itemName: 'Consulta Actualizada',
+          quantity: 1,
+          unitCost: 25,
+          category: ConsumptionCategory.SERVICIO,
+        },
+      ],
+    });
+
+    expect(deleteMock).toHaveBeenCalledTimes(1);
+    expect(updated.totalCost).toBe(45); // 20 (SIRCA) + 25 (MANUAL)
+    expect(mockCoveragePeriodService.updateLockedCoverageAmount).toHaveBeenCalledWith(
+      'period-1',
+      40,
+      90, // 40 (SIRCA) + 25*2 (MANUAL)
+      expect.anything(),
+    );
+    expect(updated.extractionDetails).toHaveLength(2);
+    expect(updated.extractionDetails![0]).toMatchObject({
+      id: 'eed-sirca-1',
+      sourceType: ExtractionSourceType.SIRCA_INVENTORY,
+      quantity: 2,
+      totalCost: 20,
+    });
   });
 });

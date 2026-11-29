@@ -5,30 +5,29 @@ import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
 import { EntityNotFoundException, InvalidDomainOperationException } from '../../common/exceptions';
 import { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
-import { InventoryBatch, InventoryBatchStatus } from '../entities/inventory-batch.entity';
+import { UpdateBatchStatusDto } from '../dto/update-batch-status.dto';
+import { InventoryBatch } from '../entities/inventory-batch.entity';
 import { InventoryMovement, InventoryMovementType } from '../entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
-import {
-  type BoxConversionResult,
-  convertBoxToMinimumUnit,
-} from '../helpers/inventory-conversion.helper';
-import {
-  allocateFefoBatches,
-  type FefoBatchAllocation,
-  roundQuantity,
-} from '../helpers/inventory-domain.helper';
+import { evaluateBatchStatusTransition } from '../helpers/inventory-adjustment.helper';
+import { buildBatchStatusMovementPayload } from '../helpers/inventory-adjustment-payload.helper';
+import { convertBoxToMinimumUnit } from '../helpers/inventory-conversion.helper';
+import { allocateFefoBatches, roundMoney, roundQuantity } from '../helpers/inventory-domain.helper';
 import {
   buildBatchCreationPayload,
   buildBatchEntryDefaultNote,
   buildEntryMovementPayload,
-  buildExitMovementPayload,
+  type DeductStockFefoParams,
+  type DeductStockFefoResult,
 } from '../helpers/inventory-payload.helper';
 import {
-  computeInventoryKpiSummary,
-  type InventoryKpiSummary,
-} from '../helpers/inventory-search.helper';
+  applyExitAllocationsInTx,
+  loadTargetBatchesForExit,
+  lockVariantOrThrow,
+  saveInventoryMovement,
+} from '../helpers/inventory-stock-tx.helper';
 
-export type { InventoryKpiSummary };
+export type { DeductStockFefoParams, DeductStockFefoResult };
 
 @Injectable()
 export class InventoryStockService {
@@ -49,14 +48,7 @@ export class InventoryStockService {
     movementType: InventoryMovementType = InventoryMovementType.ENTRY_PURCHASE,
   ): Promise<InventoryBatch> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
-    const variant = await em.getRepository(InventoryProductVariant).findOne({
-      where: { id: dto.variantId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!variant) {
-      throw new EntityNotFoundException('InventoryProductVariant', dto.variantId);
-    }
-
+    const variant = await lockVariantOrThrow(em, dto.variantId);
     const conversion = convertBoxToMinimumUnit({
       boxesCount: dto.boxesCount,
       unitsPerBox: dto.unitsPerBox ?? variant.unitsPerBox ?? 1,
@@ -70,7 +62,31 @@ export class InventoryStockService {
       );
     }
 
-    return this.persistBatchEntry(em, variant, dto, conversion, movementType, userId);
+    const batchRepo = em.getRepository(InventoryBatch);
+    const savedBatch = await batchRepo.save(
+      batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion)),
+    );
+    const stockBefore = roundQuantity(Number(variant.currentStock));
+    const stockAfter = roundQuantity(stockBefore + conversion.totalUnits);
+    variant.currentStock = stockAfter;
+    if (conversion.unitCost > 0) variant.unitCost = conversion.unitCost;
+    await em.getRepository(InventoryProductVariant).save(variant);
+
+    const reasonOrNotes = buildBatchEntryDefaultNote(dto, conversion, variant.unitOfMeasure);
+    await saveInventoryMovement(
+      em,
+      buildEntryMovementPayload({
+        variantId: variant.id,
+        batchId: savedBatch.id,
+        movementType,
+        conversion,
+        stockBefore,
+        stockAfter,
+        reasonOrNotes,
+        userId,
+      }),
+    );
+    return savedBatch;
   }
 
   @Transactional()
@@ -79,169 +95,105 @@ export class InventoryStockService {
     userId?: string,
   ): Promise<InventoryMovement[]> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
-    const variant = await em.getRepository(InventoryProductVariant).findOne({
-      where: { id: dto.variantId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!variant) {
-      throw new EntityNotFoundException('InventoryProductVariant', dto.variantId);
-    }
-
-    const batches = await this.loadTargetBatches(
-      em.getRepository(InventoryBatch),
-      variant.id,
-      dto.batchId,
-    );
-    const allocations = allocateFefoBatches(batches, dto.quantity, {
+    const result = await this.deductStockFefoWithinTransaction(em, {
+      variantId: dto.variantId,
+      batchId: dto.batchId,
+      movementType: dto.movementType,
+      quantity: dto.quantity,
+      eventualityId: dto.eventualityId,
+      reasonOrNotes: dto.reasonOrNotes,
+      userId,
       excludeExpired: dto.movementType !== InventoryMovementType.EXIT_EXPIRED,
+    });
+    return result.movements;
+  }
+
+  @Transactional()
+  async deductStockFefoWithinTransaction(
+    em: EntityManager | undefined,
+    params: DeductStockFefoParams,
+  ): Promise<DeductStockFefoResult> {
+    const manager = em ?? resolveQueryRunner(undefined, this.dataSource).manager;
+    const variant = await lockVariantOrThrow(manager, params.variantId);
+    const batches = await loadTargetBatchesForExit(
+      manager.getRepository(InventoryBatch),
+      variant.id,
+      params.batchId,
+    );
+    const allocations = allocateFefoBatches(batches, params.quantity, {
+      excludeExpired: params.excludeExpired ?? true,
     });
 
     const currentStock = roundQuantity(Number(variant.currentStock));
-    const requested = roundQuantity(dto.quantity);
+    const requested = roundQuantity(params.quantity);
     if (currentStock < requested) {
       throw new InvalidDomainOperationException(
         `Stock insuficiente en la variante "${variant.sku}" (actual: ${currentStock}, solicitado: ${requested}).`,
       );
     }
 
-    return this.applyExitAllocations(em, variant, batches, allocations, dto, userId);
+    const movements = await applyExitAllocationsInTx(
+      manager,
+      variant,
+      batches,
+      allocations,
+      params,
+    );
+    const totalCost = roundMoney(
+      allocations.reduce((sum, a) => sum + roundMoney(a.deductQuantity * a.unitCost), 0),
+    );
+    return {
+      variant,
+      movements,
+      weightedUnitCost: requested > 0 ? roundMoney(totalCost / requested) : 0,
+      totalCost,
+    };
   }
 
-  async findBatches(variantId?: string): Promise<InventoryBatch[]> {
-    return this.batchRepo.find({
-      where: variantId ? { variantId } : undefined,
-      relations: { variant: { product: true } },
-      order: { expirationDate: 'ASC', createdAt: 'DESC' },
-    });
-  }
-
-  async findMovements(variantId?: string): Promise<InventoryMovement[]> {
-    return this.movementRepo.find({
-      where: variantId ? { variantId } : undefined,
-      relations: { variant: { product: true }, batch: true },
-      order: { createdAt: 'DESC' },
-      take: 250,
-    });
-  }
-
-  async getKpiSummary(): Promise<InventoryKpiSummary> {
-    const variants = await this.variantRepo.find({
-      where: { isActive: true },
-      relations: { product: true },
-    });
-    const activeBatches = await this.batchRepo.find({
-      where: { status: InventoryBatchStatus.ACTIVE },
-    });
-
-    return computeInventoryKpiSummary(variants, activeBatches);
-  }
-
-  private async persistBatchEntry(
-    em: EntityManager,
-    variant: InventoryProductVariant,
-    dto: RegisterBatchEntryDto,
-    conversion: BoxConversionResult,
-    movementType: InventoryMovementType,
+  @Transactional()
+  async updateBatchStatus(
+    batchId: string,
+    dto: UpdateBatchStatusDto,
     userId?: string,
   ): Promise<InventoryBatch> {
-    const batchRepository = em.getRepository(InventoryBatch);
-    const savedBatch = await batchRepository.save(
-      batchRepository.create(buildBatchCreationPayload(variant.id, dto, conversion)),
-    );
+    const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const batchRepo = em.getRepository(InventoryBatch);
+    const meta = await batchRepo.findOne({ where: { id: batchId }, select: ['id', 'variantId'] });
+    if (!meta) throw new EntityNotFoundException('InventoryBatch', batchId);
 
-    const stockBefore = roundQuantity(Number(variant.currentStock));
-    const stockAfter = roundQuantity(stockBefore + conversion.totalUnits);
-    variant.currentStock = stockAfter;
-    if (conversion.unitCost > 0) {
-      variant.unitCost = conversion.unitCost;
-    }
-    await em.getRepository(InventoryProductVariant).save(variant);
-
-    const reasonOrNotes = buildBatchEntryDefaultNote(dto, conversion, variant.unitOfMeasure);
-    const movementRepository = em.getRepository(InventoryMovement);
-    const entryParams = {
-      variantId: variant.id,
-      batchId: savedBatch.id,
-      movementType,
-      conversion,
-      stockBefore,
-      stockAfter,
-      reasonOrNotes,
-      userId,
-    };
-    await movementRepository.save(
-      movementRepository.create(buildEntryMovementPayload(entryParams)),
-    );
-    return savedBatch;
-  }
-
-  private async applyExitAllocations(
-    em: EntityManager,
-    variant: InventoryProductVariant,
-    batches: readonly InventoryBatch[],
-    allocations: readonly FefoBatchAllocation[],
-    dto: RegisterStockExitDto,
-    userId?: string,
-  ): Promise<InventoryMovement[]> {
-    const batchRepository = em.getRepository(InventoryBatch);
-    const movementRepository = em.getRepository(InventoryMovement);
-    const batchById = new Map(batches.map((b) => [b.id, b]));
-    let runningStock = roundQuantity(Number(variant.currentStock));
-    const movements: InventoryMovement[] = [];
-
-    for (const allocation of allocations) {
-      const batch = batchById.get(allocation.batchId);
-      if (!batch) continue;
-
-      batch.availableQuantity = allocation.remainingInBatch;
-      if (allocation.remainingInBatch <= 0) {
-        batch.status = InventoryBatchStatus.DEPLETED;
-      }
-      await batchRepository.save(batch);
-
-      const stockBefore = runningStock;
-      runningStock = roundQuantity(runningStock - allocation.deductQuantity);
-      const exitPayload = buildExitMovementPayload({
-        variantId: variant.id,
-        batchId: batch.id,
-        allocation,
-        stockBefore,
-        stockAfter: runningStock,
-        dto,
-        userId,
-      });
-      movements.push(await movementRepository.save(movementRepository.create(exitPayload)));
-    }
-
-    variant.currentStock = runningStock;
-    await em.getRepository(InventoryProductVariant).save(variant);
-    return movements;
-  }
-
-  private async loadTargetBatches(
-    batchRepository: Repository<InventoryBatch>,
-    variantId: string,
-    batchId?: string,
-  ): Promise<InventoryBatch[]> {
-    if (!batchId) {
-      return batchRepository.find({
-        where: { variantId, status: InventoryBatchStatus.ACTIVE },
-        lock: { mode: 'pessimistic_write' },
-      });
-    }
-
-    const single = await batchRepository.findOne({
-      where: { id: batchId, variantId },
+    const variant = await lockVariantOrThrow(em, meta.variantId);
+    const batch = await batchRepo.findOne({
+      where: { id: batchId },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!single) {
-      throw new EntityNotFoundException('InventoryBatch', batchId);
-    }
-    if (single.status !== InventoryBatchStatus.ACTIVE) {
-      throw new InvalidDomainOperationException(
-        `El lote "${single.batchNumber}" no está activo (estado: ${single.status}).`,
+    if (!batch) throw new EntityNotFoundException('InventoryBatch', batchId);
+
+    const plan = evaluateBatchStatusTransition({
+      currentStatus: batch.status,
+      targetStatus: dto.status,
+      availableQuantity: batch.availableQuantity,
+      currentVariantStock: variant.currentStock,
+      expirationDate: batch.expirationDate,
+    });
+    batch.status = plan.nextBatchStatus;
+    batch.availableQuantity = plan.nextBatchAvailableQuantity;
+    variant.currentStock = plan.stockAfter;
+    await batchRepo.save(batch);
+    await em.getRepository(InventoryProductVariant).save(variant);
+
+    if (plan.movementQuantity > 0) {
+      await saveInventoryMovement(
+        em,
+        buildBatchStatusMovementPayload({
+          variantId: variant.id,
+          batchId: batch.id,
+          batchUnitCost: batch.unitCost,
+          plan,
+          reason: dto.reason,
+          userId,
+        }),
       );
     }
-    return [single];
+    return batch;
   }
 }

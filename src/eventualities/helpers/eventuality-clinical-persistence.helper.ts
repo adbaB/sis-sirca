@@ -1,16 +1,26 @@
 import { EntityManager } from 'typeorm';
 import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
+import { Doctor } from '../../doctors/entities/doctor.entity';
 import { User } from '../../users/entities/user.entity';
-import { ServiceRequestItemDto } from '../dto/save-aps-consultation.dto';
+import { SaveApsConsultationDto, ServiceRequestItemDto } from '../dto/save-aps-consultation.dto';
+import { UpdateMedicalReportDataDto } from '../dto/update-medical-report-data.dto';
 import { UploadMedicalReportDto } from '../dto/upload-medical-report.dto';
 import { Eventuality, EventualityStatus } from '../entities/eventuality.entity';
 import { EventualityExtractionDetail } from '../entities/eventuality-extraction-detail.entity';
 import {
+  EventualityMedicalReport,
+  MedicalReportExtractionStatus,
+} from '../entities/eventuality-medical-report.entity';
+import {
   EventualityServiceRequest,
   ServiceRequestStatus,
 } from '../entities/eventuality-service-request.entity';
+import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
 import { assertDoctorClinicalAccess } from './consultation-ownership.helper';
-import { filterNewPendingServiceRequests } from './eventuality-clinical-attention.helper';
+import {
+  filterNewPendingServiceRequests,
+  mapTreatmentItemPayloads,
+} from './eventuality-clinical-attention.helper';
 
 const UPLOAD_ALLOWED_STATUSES: ReadonlySet<EventualityStatus> = new Set([
   EventualityStatus.CLINIC_PROCESS,
@@ -103,5 +113,72 @@ export async function applyReportPersistenceAndTransition(
     });
     eventuality.status =
       detailsCount > 0 ? EventualityStatus.UNDER_ADMIN_REVIEW : EventualityStatus.WAITING_INVOICE;
+  }
+}
+
+export async function upsertProcessingMedicalReportInTx(
+  em: EntityManager,
+  eventualityId: string,
+): Promise<EventualityMedicalReport> {
+  const reportRepo = em.getRepository(EventualityMedicalReport);
+  const existing = await reportRepo.findOne({ where: { eventualityId } });
+  const report = existing
+    ? Object.assign(existing, {
+        status: MedicalReportExtractionStatus.PROCESSING,
+        errorMessage: null,
+      })
+    : reportRepo.create({
+        eventualityId,
+        status: MedicalReportExtractionStatus.PROCESSING,
+        errorMessage: null,
+      });
+  return reportRepo.save(report);
+}
+
+export async function replaceConsultationTreatmentItemsInTx(
+  em: EntityManager,
+  eventualityId: string,
+  dto: SaveApsConsultationDto,
+): Promise<EventualityTreatmentItem[]> {
+  const itemRepo = em.getRepository(EventualityTreatmentItem);
+  await itemRepo.delete({ eventualityId });
+  const payloads = mapTreatmentItemPayloads(eventualityId, dto);
+  if (payloads.length === 0) return [];
+  return itemRepo.save(payloads.map((p) => itemRepo.create(p)));
+}
+
+export async function applyConsultationOutcomeInTx(
+  em: EntityManager,
+  eventuality: Eventuality,
+  dto: SaveApsConsultationDto,
+  doctor: Doctor | null,
+): Promise<void> {
+  if (dto.completeConsultation) {
+    eventuality.status = EventualityStatus.WAITING_INVOICE;
+    eventuality.dischargeDate = new Date();
+    if (doctor) eventuality.doctorId = doctor.id;
+    await em.getRepository(Eventuality).save(eventuality);
+  } else if (doctor && !eventuality.doctorId) {
+    eventuality.doctorId = doctor.id;
+    await em.getRepository(Eventuality).save(eventuality);
+  }
+}
+
+export async function syncManualReportEventualityMetadataInTx(
+  em: EntityManager,
+  eventuality: Eventuality,
+  dto: UpdateMedicalReportDataDto,
+): Promise<void> {
+  let dirty = false;
+  if (dto.doctorId && !eventuality.doctorId) {
+    eventuality.doctorId = dto.doctorId;
+    dirty = true;
+  }
+  if (dto.medicalReportNotes !== undefined) {
+    eventuality.medicalReportNotes = dto.medicalReportNotes;
+    dirty = true;
+  }
+  if (dirty) {
+    await em.getRepository(Eventuality).save(eventuality);
   }
 }

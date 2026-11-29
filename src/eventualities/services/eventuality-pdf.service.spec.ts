@@ -5,7 +5,10 @@ import { PdfService } from '../../pdf/services/pdf.service';
 import { Person } from '../../persons/entities/person.entity';
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
-import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
+import {
+  EventualityTreatmentItem,
+  TreatmentApplicationMode,
+} from '../entities/eventuality-treatment-item.entity';
 import { EventualityServiceRequest } from '../entities/eventuality-service-request.entity';
 import { EventualityPdfService } from './eventuality-pdf.service';
 
@@ -172,6 +175,51 @@ describe('EventualityPdfService', () => {
         planName: 'Plan de Salud',
         clinicName: 'Centro Médico Prestador',
         notes: 'Atención de emergencia médica no programada.',
+      }),
+      expect.any(Object),
+    );
+  });
+
+  it('should flag NURSING_ORDER items in prescription PDF template data', async () => {
+    eventualityRepo.findOne.mockResolvedValue(mockEventuality as Eventuality);
+    treatmentItemRepo.find.mockResolvedValue([
+      {
+        id: 't-1',
+        medicationName: 'Diclofenac 75mg',
+        dosage: '1 ampolla',
+        frequency: 'Dosis única',
+        duration: '1 día',
+        applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+        quantityRequested: 1,
+      },
+      {
+        id: 't-2',
+        medicationName: 'Acetaminofén 500mg',
+        dosage: '1 tableta',
+        frequency: 'Cada 8h',
+        duration: '5 días',
+        applicationMode: TreatmentApplicationMode.AMBULATORY_RECIPE,
+      },
+    ]);
+
+    const result = await service.generatePrescriptionPdf('a0000000-0000-0000-0000-000000000001');
+
+    expect(result.filename).toBe('recipe-medico-20261015001.pdf');
+    expect(pdfService.generatePdf).toHaveBeenCalledWith(
+      'prescription',
+      expect.objectContaining({
+        hasNursingOrderItems: true,
+        treatmentItems: [
+          expect.objectContaining({
+            medicationName: 'Diclofenac 75mg',
+            isNursingOrder: true,
+            quantityRequested: 1,
+          }),
+          expect.objectContaining({
+            medicationName: 'Acetaminofén 500mg',
+            isNursingOrder: false,
+          }),
+        ],
       }),
       expect.any(Object),
     );

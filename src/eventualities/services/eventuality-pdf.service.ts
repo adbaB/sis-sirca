@@ -13,6 +13,7 @@ import {
   buildVoucherTemplateData,
   type EventualityVoucherPdfData,
 } from '../helpers/voucher-pdf-data.helper';
+import { formatPrescriptionTreatmentItems } from '../helpers/eventuality-clinical-attention.helper';
 
 export { type EventualityVoucherPdfData };
 
@@ -288,6 +289,8 @@ export class EventualityPdfService {
       ? `${mr.primaryCie10Code}${mr.admissionDiagnosis ? ` - ${mr.admissionDiagnosis}` : ''}`
       : mr?.admissionDiagnosis || '';
 
+    const formattedTreatmentItems = formatPrescriptionTreatmentItems(treatmentItems);
+
     const templateData = {
       logo,
       claimNumber: eventuality.claimNumber || 'PENDIENTE',
@@ -302,7 +305,8 @@ export class EventualityPdfService {
       doctorSignatureUrl,
       signedAtFormatted,
       primaryCie10Formatted,
-      treatmentItems,
+      treatmentItems: formattedTreatmentItems,
+      hasNursingOrderItems: formattedTreatmentItems.some((item) => item.isNursingOrder),
       generalTreatmentNotesHtml,
     };
 

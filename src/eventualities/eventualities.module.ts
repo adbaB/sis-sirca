@@ -21,6 +21,7 @@ import { EventualityHospitalizationController } from './controllers/eventuality-
 import { EventualityConsultationController } from './controllers/eventuality-consultation.controller';
 import { EventualityPdfController } from './controllers/eventuality-pdf.controller';
 import { EventualityConsumptionController } from './controllers/eventuality-consumption.controller';
+import { EventualityInventoryController } from './controllers/eventuality-inventory.controller';
 import { EventualitiesService } from './services/eventualities.service';
 import { EventualityHospitalizationService } from './services/eventuality-hospitalization.service';
 import { EventualityConsultationService } from './services/eventuality-consultation.service';
@@ -31,9 +32,12 @@ import { ServiceFrequencyService } from './services/service-frequency.service';
 import { EventualityFinalizationService } from './services/eventuality-finalization.service';
 import { EventualityStudyService } from './services/eventuality-study.service';
 import { EventualityClinicalAttentionService } from './services/eventuality-clinical-attention.service';
+import { EventualityInventoryService } from './services/eventuality-inventory.service';
 import { PdfModule } from '../pdf/pdf.module';
 import { ChatbotModule } from '../chatbot/chatbot.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
+import { InventoryModule } from '../inventory/inventory.module';
+import { NursingModule } from '../nursing/nursing.module';
 
 @Module({
   imports: [
@@ -58,6 +62,8 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     ExchangeRateModule,
     DoctorsModule,
     Cie10Module,
+    InventoryModule,
+    NursingModule,
   ],
   controllers: [
     EventualitiesController,
@@ -65,6 +71,7 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualityConsultationController,
     EventualityPdfController,
     EventualityConsumptionController,
+    EventualityInventoryController,
   ],
   providers: [
     EventualitiesService,
@@ -77,6 +84,7 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualityFinalizationService,
     EventualityStudyService,
     EventualityClinicalAttentionService,
+    EventualityInventoryService,
   ],
   exports: [
     EventualitiesService,
@@ -89,6 +97,7 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
     EventualityFinalizationService,
     EventualityStudyService,
     EventualityClinicalAttentionService,
+    EventualityInventoryService,
     TypeOrmModule,
   ],
 })

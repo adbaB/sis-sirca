@@ -18,7 +18,11 @@ import {
   ServiceRequestStatus,
   ServiceRequestType,
 } from '../entities/eventuality-service-request.entity';
-import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
+import {
+  EventualityTreatmentItem,
+  TreatmentApplicationMode,
+} from '../entities/eventuality-treatment-item.entity';
+import { NursingOrdersCommandService } from '../../nursing/services/nursing-orders-command.service';
 import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
 import { EventualityOcrService } from './eventuality-ocr.service';
 
@@ -28,6 +32,7 @@ describe('EventualityClinicalAttentionService', () => {
   let mockDataSource: Partial<DataSource>;
   let mockAwsService: Partial<AwsService>;
   let mockOcrService: Partial<EventualityOcrService>;
+  let mockNursingOrdersCommandService: Partial<NursingOrdersCommandService>;
 
   beforeEach(() => {
     repos = new Map();
@@ -81,10 +86,15 @@ describe('EventualityClinicalAttentionService', () => {
       }),
     };
 
+    mockNursingOrdersCommandService = {
+      syncOrderFromConsultation: vi.fn().mockResolvedValue(null),
+    };
+
     service = new EventualityClinicalAttentionService(
       mockDataSource as DataSource,
       mockAwsService as AwsService,
       mockOcrService as EventualityOcrService,
+      mockNursingOrdersCommandService as NursingOrdersCommandService,
     );
   });
 
@@ -396,5 +406,79 @@ describe('EventualityClinicalAttentionService', () => {
     await service.extractMedicalReportInBackground('evt-1', Buffer.from('x'), 'application/pdf');
     expect(savedReports[0].status).toBe(MedicalReportExtractionStatus.FAILED);
     expect(savedReports[0].errorMessage).toContain('OCR timeout');
+  });
+
+  it('saveApsConsultation persists inventoryVariantId, applicationMode, and quantityRequested on EventualityTreatmentItem', async () => {
+    const evt = {
+      id: 'evt-aps-trt',
+      type: EventualityType.APS,
+      status: EventualityStatus.DOCTOR_QUEUE,
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(User, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'user-doc',
+        doctorId: 'doc-1',
+        doctor: { isMedicalAuditor: false },
+        role: { permissions: [{ name: 'attend:aps' }] },
+      }),
+    });
+    repos.set(Doctor, {
+      findOne: vi.fn().mockResolvedValue({ id: 'doc-1', firstName: 'Ana', lastName: 'Roa' }),
+    });
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+    const treatmentSave = vi.fn(async (d) => d);
+    repos.set(EventualityTreatmentItem, {
+      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      create: vi.fn((d) => d),
+      save: treatmentSave,
+    });
+
+    await service.saveApsConsultation(
+      'evt-aps-trt',
+      {
+        treatmentItems: [
+          {
+            medicationName: 'Ceftriaxona 1g',
+            dosage: '1g',
+            frequency: 'Dosis única',
+            duration: '1 día',
+            administrationRoute: 'Endovenosa',
+            inventoryVariantId: 'var-cef-1',
+            applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+            quantityRequested: 1,
+          },
+        ],
+      },
+      'user-doc',
+    );
+
+    expect(treatmentSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        medicationName: 'Ceftriaxona 1g',
+        inventoryVariantId: 'var-cef-1',
+        applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+        quantityRequested: 1,
+      }),
+    ]);
+    expect(mockNursingOrdersCommandService.syncOrderFromConsultation).toHaveBeenCalledWith(
+      expect.anything(),
+      evt,
+      expect.any(Array),
+      undefined,
+      'doc-1',
+      'user-doc',
+    );
   });
 });
