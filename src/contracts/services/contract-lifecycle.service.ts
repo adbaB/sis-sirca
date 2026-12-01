@@ -114,7 +114,23 @@ export class ContractLifecycleService {
       delete rest.status;
     }
 
+    const isTransitionToSuspended =
+      rest.status === ContractStatus.SUSPENDED && contract.status !== ContractStatus.SUSPENDED;
+    if (isTransitionToSuspended && contract.status !== ContractStatus.ACTIVE) {
+      throw new BadRequestException(
+        `Solo se pueden suspender contratos en estado ACTIVE. Estado actual: ${contract.status}`,
+      );
+    }
+
     Object.assign(contract, rest);
+
+    if (isTransitionToSuspended) {
+      contract.suspendedAt = getCaracasNow().toJSDate();
+      contract.inactivationReason =
+        rest.inactivationReason?.trim() || 'Suspendido manualmente por administración';
+    } else if (rest.status !== undefined && rest.status !== ContractStatus.SUSPENDED) {
+      contract.suspendedAt = null;
+    }
 
     if (startDate !== undefined) {
       contract.startDate = startDate ? new Date(startDate) : null;
@@ -200,6 +216,7 @@ export class ContractLifecycleService {
       contract.status = ContractStatus.ACTIVE;
       contract.inactivationReason = null;
       contract.reactivationEligibleAt = null;
+      contract.suspendedAt = null;
     }
 
     await contractRepo.save(contract);
@@ -299,6 +316,7 @@ export class ContractLifecycleService {
     // Update contract status and reason
     lockedContract.status = ContractStatus.INACTIVE;
     lockedContract.inactivationReason = dto.reason;
+    lockedContract.suspendedAt = null;
     await contractRepo.save(lockedContract);
 
     // Record DESAFILIACION for each active person (only AFILIADOs with status ACTIVE)
@@ -387,6 +405,7 @@ export class ContractLifecycleService {
     lockedContract.status = ContractStatus.ACTIVE;
     lockedContract.inactivationReason = null;
     lockedContract.reactivationEligibleAt = null;
+    lockedContract.suspendedAt = null;
     await contractRepo.save(lockedContract);
 
     // Solo si el contrato venía de INACTIVE ejecutamos la reconciliación de desafiliaciones

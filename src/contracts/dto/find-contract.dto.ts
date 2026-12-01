@@ -1,7 +1,12 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
+import { ContractType } from '../enums/contract-type.enum';
 
 export class FindContractDto extends PaginationQueryDto {
+  /** Filtra contratos por tipo (INDIVIDUAL o CORPORATE). */
+  @IsOptional()
+  @IsEnum(ContractType)
+  readonly contractType?: ContractType;
   @IsString()
   @IsOptional()
   search?: string;

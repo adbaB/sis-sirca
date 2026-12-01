@@ -1,24 +1,73 @@
 import { BadRequestException } from '@nestjs/common';
+import { TypeIdentityCard } from '../../persons/entities/person.entity';
 import { AffiliatePersonDto } from '../dto/affiliate-person.dto';
 import { ContractPerson, PersonRole } from '../entities/contract-person.entity';
+import { ContractType } from '../enums/contract-type.enum';
+
+/**
+ * Validates corporate-specific rules when the contract is CORPORATE or titular is J/G.
+ */
+function validateCorporateAffiliates(
+  affiliates: AffiliatePersonDto[],
+  primaryTitular: AffiliatePersonDto | undefined,
+): void {
+  if (
+    !primaryTitular ||
+    (primaryTitular.typeIdentityCard !== TypeIdentityCard.J &&
+      primaryTitular.typeIdentityCard !== TypeIdentityCard.G)
+  ) {
+    throw new BadRequestException(
+      'Un contrato corporativo debe tener un titular jurídico con RIF (J o G).',
+    );
+  }
+
+  if (!primaryTitular.legalRepresentative || primaryTitular.legalRepresentative.trim() === '') {
+    throw new BadRequestException(
+      'El representante legal es obligatorio para contratos corporativos.',
+    );
+  }
+
+  if (primaryTitular.planId) {
+    throw new BadRequestException(
+      'El titular jurídico de un contrato corporativo no puede tener un plan asignado.',
+    );
+  }
+
+  const hasBeneficiary = affiliates.some((a) => a.role === PersonRole.AFILIADO);
+  if (!hasBeneficiary) {
+    throw new BadRequestException(
+      'Un contrato corporativo debe incluir al menos un beneficiario (AFILIADO).',
+    );
+  }
+}
 
 /**
  * Validates the structure and domain rules of affiliates before contract creation.
  */
-export function validateContractAffiliates(affiliates: AffiliatePersonDto[]): void {
-  // 1. Validate TITULAR count (optional, but at most one)
+export function validateContractAffiliates(
+  affiliates: AffiliatePersonDto[],
+  contractType: ContractType = ContractType.INDIVIDUAL,
+): void {
   const titulars = affiliates.filter((a) => a.role === PersonRole.TITULAR);
   if (titulars.length > 1) {
     throw new BadRequestException('Solo puede haber un TITULAR por contrato.');
   }
 
-  // 2. Validate billing owner count (at most one)
   const billingOwners = affiliates.filter((a) => a.isBillingOwner === true);
   if (billingOwners.length > 1) {
     throw new BadRequestException('Solo puede haber un responsable de facturación por contrato.');
   }
 
-  // 3. Validate duplicate identity cards within the same contract request
+  const primaryTitular = titulars[0] ?? billingOwners[0];
+  const isCorporate =
+    contractType === ContractType.CORPORATE ||
+    primaryTitular?.typeIdentityCard === TypeIdentityCard.J ||
+    primaryTitular?.typeIdentityCard === TypeIdentityCard.G;
+
+  if (isCorporate) {
+    validateCorporateAffiliates(affiliates, primaryTitular);
+  }
+
   const seenDocuments = new Set<string>();
   for (const affiliate of affiliates) {
     const docKey = `${affiliate.typeIdentityCard}-${affiliate.identityCard}`;
@@ -30,7 +79,6 @@ export function validateContractAffiliates(affiliates: AffiliatePersonDto[]): vo
     seenDocuments.add(docKey);
   }
 
-  // 4. Validate AFILIADO planId and required plan-associated fields
   for (const affiliate of affiliates) {
     if (affiliate.role === PersonRole.AFILIADO && !affiliate.planId) {
       throw new BadRequestException(

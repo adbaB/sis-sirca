@@ -1,6 +1,7 @@
 import { PersonStatus, TypeIdentityCard } from '../../persons/entities/person.entity';
 import { Parentesco } from '../entities/contract-person.entity';
 import { ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 
 export enum VerificationMode {
   BY_CONTRACT = 'BY_CONTRACT',
@@ -32,7 +33,9 @@ export interface BeneficiaryContractItem {
   id: string;
   code: string;
   status: ContractStatus;
+  contractType?: ContractType;
   isSuspended: boolean;
+  suspendedAt?: Date | null;
   isInternalStaff?: boolean;
   isEligible: boolean;
   affiliationDate: Date;
@@ -49,7 +52,9 @@ export interface OwnerContractItem {
   id: string;
   code: string;
   status: ContractStatus;
+  contractType?: ContractType;
   isSuspended: boolean;
+  suspendedAt?: Date | null;
   isInternalStaff?: boolean;
   affiliationDate: Date;
   cutoffDay: number;
@@ -94,7 +99,9 @@ export interface ContractVerificationResult {
     id: string;
     code: string;
     status: ContractStatus;
+    contractType?: ContractType;
     isSuspended: boolean;
+    suspendedAt?: Date | null;
     isInternalStaff?: boolean;
     affiliationDate: Date;
     cutoffDay: number;

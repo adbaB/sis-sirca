@@ -6,6 +6,7 @@ import { PersonsService } from '../../persons/services/persons.service';
 import { DEFAULT_CUTOFF_DAY } from '../constants/contract.constants';
 import { ContractPerson, PersonRole } from '../entities/contract-person.entity';
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import {
   BeneficiaryContractItem,
   ContractBeneficiaryItem,
@@ -165,7 +166,9 @@ export class ContractVerificationService {
         id: cp.contract.id,
         code: cp.contract.code,
         status: cp.contract.status,
+        contractType: cp.contract.contractType ?? ContractType.INDIVIDUAL,
         isSuspended: cp.contract.status === ContractStatus.SUSPENDED,
+        suspendedAt: cp.contract.suspendedAt ?? null,
         isInternalStaff: Boolean(cp.contract.isInternalStaff),
         isEligible,
         affiliationDate: cp.affiliationDate ?? cp.contract.affiliationDate,
@@ -254,7 +257,9 @@ export class ContractVerificationService {
           id: contract.id,
           code: contract.code,
           status: contract.status,
+          contractType: contract.contractType ?? ContractType.INDIVIDUAL,
           isSuspended: contract.status === ContractStatus.SUSPENDED,
+          suspendedAt: contract.suspendedAt ?? null,
           isInternalStaff: Boolean(contract.isInternalStaff),
           affiliationDate: contract.affiliationDate,
           cutoffDay: contract.cutoffDay ?? DEFAULT_CUTOFF_DAY,
@@ -353,7 +358,9 @@ export class ContractVerificationService {
         id: contract.id,
         code: contract.code,
         status: contract.status,
+        contractType: contract.contractType ?? ContractType.INDIVIDUAL,
         isSuspended: contract.status === ContractStatus.SUSPENDED,
+        suspendedAt: contract.suspendedAt ?? null,
         isInternalStaff: Boolean(contract.isInternalStaff),
         affiliationDate: contract.affiliationDate,
         cutoffDay: contract.cutoffDay ?? DEFAULT_CUTOFF_DAY,

@@ -12,6 +12,7 @@ import {
 } from '../dto/evaluate-health-exclusions.dto';
 
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import { ContractPerson, PersonRole } from '../entities/contract-person.entity';
 import { Person, PersonStatus, TypeIdentityCard } from '../../persons/entities/person.entity';
 import {
@@ -39,6 +40,7 @@ describe('ContractsController', () => {
     updatedAt: new Date(),
     deletedAt: null,
     status: ContractStatus.ACTIVE,
+    contractType: ContractType.INDIVIDUAL,
     inactivationReason: null,
     advisorCommission: 0,
     excludeFromNextBilling: false,

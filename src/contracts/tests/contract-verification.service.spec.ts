@@ -6,6 +6,7 @@ import { Person, PersonStatus, TypeIdentityCard } from '../../persons/entities/p
 import { PersonsService } from '../../persons/services/persons.service';
 import { ContractPerson, Parentesco, PersonRole } from '../entities/contract-person.entity';
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import {
   ContractVerificationResult,
   PersonVerificationResult,
@@ -1326,6 +1327,70 @@ describe('ContractVerificationService', () => {
       const result = await service.verifyContractByCode('SIR-INT-002');
 
       expect(result.contract.isInternalStaff).toBe(true);
+    });
+  });
+
+  describe('suspendedAt and contractType propagation', () => {
+    it('propagates suspendedAt and contractType across beneficiaryContracts, ownerContracts, and verifyContractByCode', async () => {
+      const suspDate = new Date('2026-10-06T05:00:00.000Z');
+      const mockPerson = {
+        id: 'p-1',
+        name: 'Empresa Demo',
+        typeIdentityCard: TypeIdentityCard.J,
+        identityCard: '301112223',
+        status: PersonStatus.ACTIVE,
+      } as Person;
+
+      jest.spyOn(personsService, 'findByIdentityCard').mockResolvedValue(mockPerson);
+      jest
+        .spyOn(contractPersonsRepository, 'find')
+        .mockResolvedValueOnce([
+          {
+            id: 'cp-ben',
+            role: PersonRole.AFILIADO,
+            contract: {
+              id: 'c-susp',
+              code: 'SIR-CORP-001',
+              status: ContractStatus.SUSPENDED,
+              contractType: ContractType.CORPORATE,
+              suspendedAt: suspDate,
+              affiliationDate: new Date('2026-05-01'),
+            },
+            plan: { name: 'Plan Corporativo' },
+          } as unknown as ContractPerson,
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'cp-own',
+            role: PersonRole.TITULAR,
+            isBillingOwner: true,
+            contract: { id: 'c-susp' },
+          } as unknown as ContractPerson,
+        ]);
+
+      const mockSuspendedCorp = {
+        id: 'c-susp',
+        code: 'SIR-CORP-001',
+        status: ContractStatus.SUSPENDED,
+        contractType: ContractType.CORPORATE,
+        suspendedAt: suspDate,
+        affiliationDate: new Date('2026-05-01'),
+        cutoffDay: 5,
+        contractPersons: [],
+      } as unknown as Contract;
+
+      jest.spyOn(contractsRepository, 'find').mockResolvedValueOnce([mockSuspendedCorp]);
+      jest.spyOn(contractsRepository, 'findOne').mockResolvedValueOnce(mockSuspendedCorp);
+
+      const personResult = await service.verifyPersonAffiliation(TypeIdentityCard.J, '301112223');
+      expect(personResult.beneficiaryContracts[0].suspendedAt).toEqual(suspDate);
+      expect(personResult.beneficiaryContracts[0].contractType).toBe(ContractType.CORPORATE);
+      expect(personResult.ownerContracts[0].suspendedAt).toEqual(suspDate);
+      expect(personResult.ownerContracts[0].contractType).toBe(ContractType.CORPORATE);
+
+      const codeResult = await service.verifyContractByCode('SIR-CORP-001');
+      expect(codeResult.contract.suspendedAt).toEqual(suspDate);
+      expect(codeResult.contract.contractType).toBe(ContractType.CORPORATE);
     });
   });
 });

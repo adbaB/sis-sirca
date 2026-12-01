@@ -14,6 +14,7 @@ import { FindContractDto } from '../dto/find-contract.dto';
 import { FindRenewalsDto } from '../dto/find-renewals.dto';
 import { ActivateContractDto } from '../dto/activate-contract.dto';
 import { InactivateContractDto } from '../dto/inactivate-contract.dto';
+import { SuspendContractDto } from '../dto/suspend-contract.dto';
 import { SetBillingOwnerDto } from '../dto/set-billing-owner.dto';
 import { SetContractTitularDto } from '../dto/set-contract-titular.dto';
 import { UpdateBeneficiaryDto } from '../dto/update-beneficiary.dto';
@@ -39,6 +40,7 @@ import { ContractLifecycleService } from './contract-lifecycle.service';
 import { ContractPdfService } from './contract-pdf.service';
 import { ContractReactivationService } from './contract-reactivation.service';
 import { ContractStatisticsService } from './contract-statistics.service';
+import { ContractSuspensionService } from './contract-suspension.service';
 import { HealthExclusionsService } from './health-exclusions.service';
 import { ContractAttachmentService } from './contract-attachment.service';
 import {
@@ -77,6 +79,7 @@ export class ContractsService {
     private readonly queryRepository: ContractQueryRepository,
     private readonly healthExclusionsService: HealthExclusionsService,
     private readonly attachmentService: ContractAttachmentService,
+    private readonly suspensionService: ContractSuspensionService,
   ) {}
 
   // ── 1. Creation ────────────────────────────────────────────────────────────
@@ -118,6 +121,10 @@ export class ContractsService {
 
   async inactivate(contractId: string, dto: InactivateContractDto): Promise<Contract> {
     return this.lifecycleService.inactivate(contractId, dto);
+  }
+
+  async suspend(contractId: string, dto?: SuspendContractDto): Promise<Contract> {
+    return this.suspensionService.suspendManual(contractId, dto?.reason);
   }
 
   async renew(contractId: string, dto: RenewContractDto): Promise<Contract> {

@@ -6,9 +6,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DateTime } from 'luxon';
 import { DataSource, In, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
 import { Contract, ContractStatus } from '../entities/contract.entity';
-import { DEFAULT_CUTOFF_DAY } from '../constants/contract.constants';
 import { Invoice, InvoiceStatus } from '../../billing/invoices/entities/invoice.entity';
-import { CARACAS_ZONE, formatDateES, getCaracasNow } from '../../common/utils/date.util';
+import { formatDateES, getCaracasNow } from '../../common/utils/date.util';
+import {
+  calculateEffectiveCutoffDay,
+  evaluateQualifyingOverdueInvoices,
+  formatSuspensionReason,
+} from '../helpers/contract-suspension.helper';
 import { isBillingExemptContract } from '../helpers/staff-contract.helper';
 import { evaluateOverdueInvoices } from '../policies/contract-debt-evaluator.policy';
 
@@ -113,13 +117,13 @@ export class ContractSuspensionCron {
         return null;
       }
 
-      const daysInCurrentMonth = now.daysInMonth ?? 28;
-      const effectiveCutoffDay = Math.min(
-        lockedContract.cutoffDay ?? DEFAULT_CUTOFF_DAY,
-        daysInCurrentMonth,
+      const effectiveCutoffDay = calculateEffectiveCutoffDay(
+        lockedContract.cutoffDay,
+        now.daysInMonth,
       );
       const isPastCutoffThisMonth = now.day > effectiveCutoffDay;
       const nowDate = now.toJSDate();
+      const todayStr = now.toFormat('yyyy-MM-dd');
 
       // Buscar facturas impagas vencidas con sus pagos
       let overdueInvoices: Invoice[] = [];
@@ -128,7 +132,7 @@ export class ContractSuspensionCron {
           where: {
             contract: { id: contract.id },
             status: In([InvoiceStatus.PENDING, InvoiceStatus.PARTIAL]),
-            dueDate: LessThanOrEqual(nowDate),
+            dueDate: LessThanOrEqual(todayStr as unknown as Date),
           },
           relations: ['payments'],
         });
@@ -137,7 +141,7 @@ export class ContractSuspensionCron {
           where: {
             contract: { id: contract.id },
             status: In([InvoiceStatus.PENDING, InvoiceStatus.PARTIAL]),
-            dueDate: LessThanOrEqual(nowDate),
+            dueDate: LessThanOrEqual(todayStr as unknown as Date),
           },
         });
         if (count > 0) {
@@ -148,7 +152,7 @@ export class ContractSuspensionCron {
               paidAmount: 0,
               retentionAmount: 0,
               status: InvoiceStatus.PENDING,
-              dueDate: isPastCutoffThisMonth ? nowDate : now.minus({ months: 1 }).toJSDate(),
+              dueDate: isPastCutoffThisMonth ? todayStr : now.minus({ months: 1 }).toJSDate(),
             })) as Invoice[];
         }
       }
@@ -157,15 +161,12 @@ export class ContractSuspensionCron {
       const debtEval = evaluateOverdueInvoices(overdueInvoices, nowDate);
       const invoicesWithDebt = debtEval.overdueInvoicesWithDebt;
 
-      // Filtrar facturas que activan suspensión:
-      // 1. Facturas de meses anteriores vencidas impagas: siempre activan suspensión.
-      // 2. Facturas del mes en curso: solo activan suspensión si ya pasó el día de corte (now.day > cutoffDay).
-      const currentMonthStart = now.startOf('month');
-      const qualifyingInvoices = invoicesWithDebt.filter((inv) => {
-        const invDueDate = DateTime.fromJSDate(new Date(inv.dueDate)).setZone(CARACAS_ZONE);
-        const isPriorMonth = invDueDate < currentMonthStart;
-        return isPriorMonth || isPastCutoffThisMonth;
-      });
+      // Filtrar facturas que activan suspensión (comparación calendario YYYY-MM-DD en UTC-4)
+      const qualifyingInvoices = evaluateQualifyingOverdueInvoices(
+        invoicesWithDebt,
+        now,
+        effectiveCutoffDay,
+      );
 
       if (qualifyingInvoices.length === 0) {
         await queryRunner.rollbackTransaction();
@@ -173,11 +174,12 @@ export class ContractSuspensionCron {
       }
 
       const overdueInvoiceCount = qualifyingInvoices.length;
-      const reason = `Suspendido automáticamente por corte de pago sin saldar (Día ${effectiveCutoffDay}): ${overdueInvoiceCount} factura(s) vencida(s)`;
+      const reason = formatSuspensionReason(effectiveCutoffDay, overdueInvoiceCount);
 
       await queryRunner.manager.update(Contract, contract.id, {
         status: ContractStatus.SUSPENDED,
         inactivationReason: reason,
+        suspendedAt: nowDate,
       });
 
       await queryRunner.commitTransaction();

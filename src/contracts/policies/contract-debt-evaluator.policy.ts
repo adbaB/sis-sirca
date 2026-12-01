@@ -1,5 +1,6 @@
 import { Invoice, InvoiceStatus } from '../../billing/invoices/entities/invoice.entity';
 import { PaymentStatus } from '../../billing/payments/entities/payment.entity';
+import { formatToISODateString, normalizeDateOnly } from '../../common/utils/date.util';
 
 export interface ContractOverdueDebtResult {
   hasOverdueDebt: boolean;
@@ -14,12 +15,14 @@ export function evaluateOverdueInvoices(
   invoices: Invoice[],
   nowDate: Date,
 ): ContractOverdueDebtResult {
-  const overdueInvoices = invoices.filter(
-    (inv) =>
-      (inv.status === InvoiceStatus.PENDING || inv.status === InvoiceStatus.PARTIAL) &&
-      inv.dueDate &&
-      new Date(inv.dueDate) <= nowDate,
-  );
+  const todayStr = formatToISODateString(nowDate);
+  const overdueInvoices = invoices.filter((inv) => {
+    if (inv.status !== InvoiceStatus.PENDING && inv.status !== InvoiceStatus.PARTIAL) {
+      return false;
+    }
+    const dueDateStr = normalizeDateOnly(inv.dueDate);
+    return Boolean(dueDateStr) && dueDateStr! <= todayStr;
+  });
 
   let totalOverdueRemaining = 0;
   let totalProcessingOnOverdue = 0;

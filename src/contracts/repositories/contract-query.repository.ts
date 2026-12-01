@@ -145,6 +145,11 @@ export class ContractQueryRepository {
         beneficiaryNameFilter: `%${query.beneficiaryName}%`,
       });
     }
+    if (query.contractType) {
+      qb.andWhere('contract.contract_type = :contractType', {
+        contractType: query.contractType,
+      });
+    }
   }
 
   /**

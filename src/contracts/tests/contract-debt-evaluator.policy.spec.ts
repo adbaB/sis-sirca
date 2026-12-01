@@ -114,4 +114,33 @@ describe('evaluateOverdueInvoices (Domain Policy)', () => {
     expect(result.totalProcessingOnOverdue).toBe(0);
     expect(result.isCoveredByProcessingOrPaid).toBe(false);
   });
+
+  it('UTC-4 regression: compares calendar YYYY-MM-DD so UTC midnight dueDate on same Caracas day is overdue without shifting back a day', () => {
+    // 2026-10-01 01:00 America/Caracas = 2026-10-01T05:00:00Z
+    const caracasDay1 = new Date('2026-10-01T05:00:00.000Z');
+    const dueOnDay1 = {
+      id: 'inv-utc',
+      status: InvoiceStatus.PENDING,
+      dueDate: new Date('2026-10-01T00:00:00.000Z'),
+      totalAmount: 100,
+      retentionAmount: 0,
+      paidAmount: 0,
+      payments: [],
+    } as unknown as Invoice;
+    const dueOnDay2 = {
+      id: 'inv-future',
+      status: InvoiceStatus.PENDING,
+      dueDate: new Date('2026-10-02T00:00:00.000Z'),
+      totalAmount: 100,
+      retentionAmount: 0,
+      paidAmount: 0,
+      payments: [],
+    } as unknown as Invoice;
+
+    const result = evaluateOverdueInvoices([dueOnDay1, dueOnDay2], caracasDay1);
+
+    expect(result.overdueInvoices).toHaveLength(1);
+    expect(result.overdueInvoices[0].id).toBe('inv-utc');
+    expect(result.totalOverdueRemaining).toBe(100);
+  });
 });

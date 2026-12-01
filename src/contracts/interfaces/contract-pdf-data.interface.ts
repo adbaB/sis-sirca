@@ -1,3 +1,5 @@
+import { ContractType } from '../enums/contract-type.enum';
+
 export interface TitularPdfData {
   name: string;
   typeIdentityCard: string;
@@ -30,6 +32,7 @@ export interface BeneficiaryPdfRow {
   height: number | string;
   planName: string;
   coverage: string;
+  monthlyCost?: string;
 }
 
 export interface HealthQuestionPdfItem {
@@ -76,6 +79,12 @@ export interface ContractMember {
 export interface ContractPdfTemplateData {
   [key: string]: unknown;
   contractCode: string;
+  contractType: ContractType;
+  cutoffDay: number;
+  retentionPercentageFormatted: string;
+  hasRetention: boolean;
+  totalBeneficiariesCount: number;
+  totalMonthlyAmountFormatted: string;
   affiliationDateFormatted: string;
   startDateFormatted?: string;
   expirationDateFormatted?: string;
