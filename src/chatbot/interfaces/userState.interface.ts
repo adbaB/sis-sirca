@@ -16,4 +16,6 @@ export interface UserState {
   identity_card?: string;
   type_identity_card?: TypeIdentityCard;
   flow_message_id?: string;
+  flow_type?: 'PAYMENT' | 'CONSULTATION';
+  consultation_flow_message_id?: string;
 }

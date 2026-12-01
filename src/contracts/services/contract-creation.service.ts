@@ -25,6 +25,10 @@ import {
 } from '../helpers/contract-date-formatter.helper';
 import { migrateFromInactiveContracts } from '../helpers/contract-migration.helper';
 import { validateContractAffiliates } from '../helpers/contract-validator.helper';
+import {
+  isBillingExemptContract,
+  resolveInternalContractFinancialDefaults,
+} from '../helpers/staff-contract.helper';
 import { ContractAffiliationService } from './contract-affiliation.service';
 import { ContractPdfService } from './contract-pdf.service';
 import { HealthExclusionsService } from './health-exclusions.service';
@@ -50,7 +54,9 @@ export class ContractCreationService {
    */
   @Transactional()
   async createFull(dto: CreateContractFullDto): Promise<Contract> {
-    const { advisorId, portfolioId, affiliates, ...contractData } = dto;
+    const { advisorId, portfolioId, affiliates } = dto;
+    const isInternalStaff = dto.isInternalStaff === true;
+    const internalDefaults = isInternalStaff ? resolveInternalContractFinancialDefaults() : null;
 
     // 1. Domain validations
     validateContractAffiliates(affiliates);
@@ -98,7 +104,18 @@ export class ContractCreationService {
     }
 
     const contract = contractRepo.create({
-      ...contractData,
+      legacyCode: dto.legacyCode,
+      retentionPercentage: internalDefaults
+        ? internalDefaults.retentionPercentage
+        : dto.retentionPercentage,
+      advisorCommission: internalDefaults
+        ? internalDefaults.advisorCommission
+        : dto.advisorCommission,
+      excludeFromNextBilling: dto.excludeFromNextBilling,
+      cutoffDay: dto.cutoffDay,
+      attachments: dto.attachments,
+      isInternalStaff,
+      ...(internalDefaults ? { monthlyAmount: internalDefaults.monthlyAmount } : {}),
       affiliationDate: cleanAffiliationDate as unknown as Date,
       startDate: effectiveStartDate ? (effectiveStartDate as unknown as Date) : undefined,
       expirationDate: effectiveExpirationDate
@@ -309,17 +326,19 @@ export class ContractCreationService {
       ],
     })) as Contract;
 
-    // Post-commit tasks: invoice generation and PDF upload
+    // Post-commit tasks: invoice generation (exempt for internal staff) and PDF upload
     const postCommitTasks = async () => {
-      try {
-        await this.invoiceService.generateInvoiceForContract(savedContract.id, undefined, true);
-        this.logger.log(`Invoice generated for contract ${savedContract.code}`);
-      } catch (invoiceError) {
-        const errorMessage =
-          invoiceError instanceof Error ? invoiceError.message : String(invoiceError);
-        this.logger.error(
-          `Failed to generate invoice for contract ${savedContract.code}: ${errorMessage}`,
-        );
+      if (!isBillingExemptContract(savedContract)) {
+        try {
+          await this.invoiceService.generateInvoiceForContract(savedContract.id, undefined, true);
+          this.logger.log(`Invoice generated for contract ${savedContract.code}`);
+        } catch (invoiceError) {
+          const errorMessage =
+            invoiceError instanceof Error ? invoiceError.message : String(invoiceError);
+          this.logger.error(
+            `Failed to generate invoice for contract ${savedContract.code}: ${errorMessage}`,
+          );
+        }
       }
 
       this.contractPdfService.generateAndUploadContractPdf(savedContract.id).catch((pdfError) => {

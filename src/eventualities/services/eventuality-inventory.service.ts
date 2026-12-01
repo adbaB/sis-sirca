@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
@@ -10,6 +10,7 @@ import { CoveragePeriodService } from '../../contracts/services/coverage-period.
 import { InventoryMovementType } from '../../inventory/entities/inventory-movement.entity';
 import { roundMoney } from '../../inventory/helpers/inventory-domain.helper';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
+import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import {
   DispatchEventualityInventoryDto,
@@ -25,6 +26,7 @@ import {
 import {
   applyReturnInventoryUpdatesInTx,
   createDispatchedExtractionDetailsInTx,
+  resolveAndValidateStaffDispatchTargetInTx,
 } from '../helpers/eventuality-inventory-tx.helper';
 import { assertEventualityAllowsInventoryDispatch } from '../helpers/eventuality-inventory.helper';
 
@@ -50,6 +52,8 @@ export class EventualityInventoryService {
     private readonly inventoryStockService: InventoryStockService,
     private readonly coveragePeriodService: CoveragePeriodService,
     private readonly systemSettingsService: SystemSettingsService,
+    @Optional()
+    private readonly staffDispensationService?: StaffDispensationService,
   ) {}
 
   /**
@@ -64,6 +68,13 @@ export class EventualityInventoryService {
   ): Promise<DispatchEventualityInventoryResult> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
     const eventuality = await this.lockEditableEventuality(em, eventualityId);
+    const staffTarget = await resolveAndValidateStaffDispatchTargetInTx(
+      em,
+      this.staffDispensationService,
+      eventuality.id,
+      dto.staffDispensation,
+      userId,
+    );
     const factor = await this.resolveAppliedFactor(eventuality);
 
     const sortedItems = [...dto.items].sort((a, b) => a.variantId.localeCompare(b.variantId));
@@ -76,6 +87,17 @@ export class EventualityInventoryService {
       dispatchedDetails.push(...itemResult.details);
       totalAddedCost = roundMoney(totalAddedCost + itemResult.addedCost);
       totalCoveredAdded = roundMoney(totalCoveredAdded + itemResult.coveredAdded);
+    }
+
+    if (staffTarget && this.staffDispensationService && userId) {
+      await this.staffDispensationService.recordDispensation(em, {
+        contractId: staffTarget.contractId,
+        contractPersonId: staffTarget.contractPersonId,
+        eventualityId: eventuality.id,
+        inventoryMovementId: dispatchedDetails[0]?.inventoryMovementId ?? null,
+        metadata: dto.staffDispensation,
+        createdByUserId: userId,
+      });
     }
 
     const oldLocked = Number(eventuality.reservedCoverageAmount || 0);

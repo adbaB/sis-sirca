@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
@@ -6,7 +6,9 @@ import { EntityNotFoundException } from '../../common/exceptions/domain-exceptio
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { Eventuality } from '../../eventualities/entities/eventuality.entity';
 import { roundMoney } from '../../inventory/helpers/inventory-domain.helper';
+import { validateStaffDispensationMetadata } from '../../inventory/helpers/staff-dispensation.helper';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
+import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { ExecuteTreatmentOrderDto } from '../dto/execute-treatment-order.dto';
 import {
@@ -34,6 +36,8 @@ export class NursingTreatmentExecutionService {
     private readonly inventoryStockService: InventoryStockService,
     private readonly coveragePeriodService: CoveragePeriodService,
     private readonly systemSettingsService: SystemSettingsService,
+    @Optional()
+    private readonly staffDispensationService?: StaffDispensationService,
   ) {}
 
   /**
@@ -71,6 +75,14 @@ export class NursingTreatmentExecutionService {
       vitalSigns: dto.vitalSigns,
       nursingNotes: dto.nursingNotes,
     });
+    const staffTarget = this.staffDispensationService
+      ? await this.staffDispensationService.resolveTargetIfInternalStaff(em, {
+          eventualityId: eventuality.id,
+        })
+      : null;
+    if (staffTarget) {
+      validateStaffDispensationMetadata(dto.staffDispensation);
+    }
     const appliedFactor = await this.resolveAppliedFactor(eventuality);
 
     const medTotals = await processAppliedMedicationsInTx(em, this.inventoryStockService, {
@@ -86,6 +98,16 @@ export class NursingTreatmentExecutionService {
       appliedFactor,
       userId,
     });
+    if (staffTarget && this.staffDispensationService) {
+      await this.staffDispensationService.recordDispensation(em, {
+        contractId: staffTarget.contractId,
+        contractPersonId: staffTarget.contractPersonId,
+        eventualityId: eventuality.id,
+        inventoryMovementId: medTotals.firstMovementId ?? matTotals.firstMovementId ?? null,
+        metadata: dto.staffDispensation,
+        createdByUserId: userId,
+      });
+    }
 
     const totalInventoryCost = roundMoney(medTotals.totalCost + matTotals.totalCost);
     const totalCoverageRequested = roundMoney(

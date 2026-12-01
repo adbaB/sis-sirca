@@ -267,5 +267,26 @@ describe('GenerateMonthlyInvoices', () => {
 
       loggerErrorSpy.mockRestore();
     });
+
+    it('should filter out internal staff contracts and skip generation if one is passed', async () => {
+      const internalContract = createMockContract('contract-staff', {
+        isInternalStaff: true,
+        code: 'SIR-STAFF-1',
+      });
+      mockContractRepository.find
+        .mockResolvedValueOnce([internalContract])
+        .mockResolvedValueOnce([]);
+
+      await service.generateMonthlyInvoices();
+
+      expect(mockContractRepository.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            isInternalStaff: false,
+          }),
+        }),
+      );
+      expect(mockInvoiceGenerationService.generateInvoiceForContract).not.toHaveBeenCalled();
+    });
   });
 });

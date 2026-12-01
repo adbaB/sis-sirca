@@ -17,10 +17,70 @@ import {
 } from '../entities/eventuality-service-request.entity';
 import { Doctor } from '../../doctors/entities/doctor.entity';
 import { User } from '../../users/entities/user.entity';
+import { ContractPerson } from '../../contracts/entities/contract-person.entity';
+import { formatToISODateString } from '../../common/utils/date.util';
 import {
   FindDoctorConsultationsCalendarDto,
   ScheduleConsultationDto,
 } from '../dto/schedule-consultation.dto';
+import { assertServiceCoveredForAffiliation } from './service-eligibility.helper';
+
+export async function createApsDraftMedicalReport(
+  em: EntityManager,
+  saved: Eventuality,
+  doctorId: string | null,
+): Promise<void> {
+  const admDate = saved.admissionDate || new Date();
+  await em.getRepository(EventualityMedicalReport).save(
+    em.getRepository(EventualityMedicalReport).create({
+      eventualityId: saved.id,
+      status: MedicalReportExtractionStatus.PROCESSING,
+      reportType: 'INFORME DE ATENCIÓN PRIMARIA EN SALUD (APS)',
+      reportDate: formatToISODateString(admDate),
+      reportTime: DateTime.fromJSDate(admDate).setZone(CARACAS_ZONE).toFormat('HH:mm'),
+      doctorId,
+    }),
+  );
+}
+
+export async function collectConsultationServiceIds(
+  em: EntityManager,
+  cp: ContractPerson,
+  srvId: string | null,
+  serviceRequestIds?: readonly string[],
+): Promise<string[]> {
+  const allServiceIds: string[] = srvId ? [srvId] : [];
+  if (!serviceRequestIds?.length) return allServiceIds;
+
+  const reqs = await em
+    .getRepository(EventualityServiceRequest)
+    .findBy({ id: In([...serviceRequestIds]) });
+  const extraIds = Array.from(
+    new Set(
+      reqs.map((r) => r.medicalServiceId).filter((id): id is string => Boolean(id) && id !== srvId),
+    ),
+  );
+  for (const extraId of extraIds) {
+    await assertServiceCoveredForAffiliation(em, cp, extraId);
+    allServiceIds.push(extraId);
+  }
+  return allServiceIds;
+}
+
+export function buildConsultationPreloadItem(
+  srv: { id?: string; name?: string; cost?: number | string; salePrice?: number | string } | null,
+  estimatedCost: number,
+  lockedAmount: number,
+  specialty: string,
+): PreloadConsultationItem | null {
+  if (!srv && estimatedCost <= 0) return null;
+  return {
+    name: srv?.name || `Consulta de ${specialty}`,
+    cost: estimatedCost,
+    salePrice: srv && Number(srv.salePrice) > 0 ? Number(srv.salePrice) : lockedAmount,
+    medicalServiceId: srv?.id ?? null,
+  };
+}
 
 export interface PreloadConsultationItem {
   readonly name: string;

@@ -63,4 +63,65 @@ describe('AuthController', () => {
       expect(result).toEqual(expectedProfile);
     });
   });
+
+  describe('login', () => {
+    it('sets 7-day cookie maxAge for queue-display-only sessions', async () => {
+      const user = {
+        id: 'user-tv',
+        email: 'tv@sirca.com',
+        permissions: ['read:queue-display'],
+      };
+      authService.login.mockResolvedValue({
+        accessToken: 'jwt-tv',
+        sessionMaxAgeSeconds: 7 * 24 * 60 * 60,
+        user,
+      });
+      const response = { cookie: vi.fn() };
+
+      const result = await controller.login(
+        { email: 'tv@sirca.com', password: 'secret' },
+        response as never,
+      );
+
+      expect(response.cookie).toHaveBeenCalledWith(
+        'access_token',
+        'jwt-tv',
+        expect.objectContaining({
+          httpOnly: true,
+          sameSite: 'strict',
+          maxAge: 7 * 24 * 60 * 60 * 1000,
+          path: '/',
+        }),
+      );
+      expect(result).toEqual({ user, sessionMaxAgeSeconds: 7 * 24 * 60 * 60 });
+    });
+
+    it('sets 8-hour cookie maxAge for standard sessions', async () => {
+      const user = {
+        id: 'user-admin',
+        email: 'admin@sirca.com',
+        permissions: ['read:contracts', 'read:queue-display'],
+      };
+      authService.login.mockResolvedValue({
+        accessToken: 'jwt-admin',
+        sessionMaxAgeSeconds: 8 * 60 * 60,
+        user,
+      });
+      const response = { cookie: vi.fn() };
+
+      const result = await controller.login(
+        { email: 'admin@sirca.com', password: 'secret' },
+        response as never,
+      );
+
+      expect(response.cookie).toHaveBeenCalledWith(
+        'access_token',
+        'jwt-admin',
+        expect.objectContaining({
+          maxAge: 8 * 60 * 60 * 1000,
+        }),
+      );
+      expect(result).toEqual({ user, sessionMaxAgeSeconds: 8 * 60 * 60 });
+    });
+  });
 });

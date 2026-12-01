@@ -2,6 +2,7 @@ import {
   IsArray,
   IsBoolean,
   IsDateString,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -10,6 +11,7 @@ import {
   Min,
 } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { BookingChannel } from '../enums/consultation-fairness.enum';
 
 export class ScheduleConsultationDto {
   @IsNotEmpty({ message: 'El ID de la persona es obligatorio.' })
@@ -64,6 +66,27 @@ export class ScheduleConsultationDto {
   @IsString()
   @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
   readonly frequencyOverrideReason?: string;
+
+  /** Canal de origen de la reserva (WHATSAPP o BACKOFFICE) */
+  @IsOptional()
+  @IsEnum(BookingChannel, { message: 'El canal de reserva debe ser WHATSAPP o BACKOFFICE.' })
+  readonly bookingChannel?: BookingChannel;
+
+  /** Marca explícita de control médico exento de reglas de reparto justo */
+  @IsOptional()
+  @IsBoolean()
+  readonly isMedicalFollowUp?: boolean;
+
+  /** Solicitud de excepción administrativa de reparto justo (exclusivo Backoffice) */
+  @IsOptional()
+  @IsBoolean()
+  readonly overrideFairness?: boolean;
+
+  /** Motivo obligatorio (mín. 10 caracteres) cuando se omite el reparto justo */
+  @IsOptional()
+  @IsString()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  readonly fairnessOverrideReason?: string;
 }
 
 export class RescheduleConsultationDto {

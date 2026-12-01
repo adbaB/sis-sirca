@@ -1,0 +1,309 @@
+{
+  "version": "7.3",
+  "data_api_version": "3.0",
+  "routing_model": {
+    "SCREEN_CONSULTATION_IDENTIFICATION": [
+      "SCREEN_CONSULTATION_BENEFICIARY"
+    ],
+    "SCREEN_CONSULTATION_BENEFICIARY": [
+      "SCREEN_CONSULTATION_DOCTOR_DATE"
+    ],
+    "SCREEN_CONSULTATION_DOCTOR_DATE": [
+      "SCREEN_CONSULTATION_SLOT_CONFIRM"
+    ]
+  },
+  "screens": [
+    {
+      "id": "SCREEN_CONSULTATION_IDENTIFICATION",
+      "title": "Paso 1: Identificación",
+      "data": {},
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "consultation_identification_form",
+            "children": [
+              {
+                "type": "TextHeading",
+                "text": "Agenda tu Consulta Médica 🩺"
+              },
+              {
+                "type": "TextSubheading",
+                "text": "Indícanos el documento de identidad del titular o afiliado para verificar disponibilidad."
+              },
+              {
+                "type": "Dropdown",
+                "label": "Tipo de Documento",
+                "name": "doc_type",
+                "required": true,
+                "data-source": [
+                  { "id": "V", "title": "V - Venezolano" },
+                  { "id": "E", "title": "E - Extranjero" },
+                  { "id": "P", "title": "P - Pasaporte" }
+                ]
+              },
+              {
+                "type": "TextInput",
+                "label": "Número de documento",
+                "name": "doc_number",
+                "input-type": "number",
+                "required": true
+              },
+              {
+                "type": "Footer",
+                "label": "Buscar afiliados",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "action": "fetch_consultation_affiliates",
+                    "doc_type": "${form.doc_type}",
+                    "doc_number": "${form.doc_number}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_BENEFICIARY",
+      "title": "Paso 2: Afiliado",
+      "data": {
+        "affiliates": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            {
+              "id": "cp-1",
+              "title": "María Pérez (TITULAR)",
+              "description": "Plan Integral • Prioridad Baja"
+            }
+          ]
+        },
+        "specialties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "ALL", "title": "Todas las especialidades" },
+            { "id": "Medicina General", "title": "Medicina General" }
+          ]
+        },
+        "doc_type": { "type": "string", "__example__": "V" },
+        "doc_number": { "type": "string", "__example__": "12345678" }
+      },
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "Form",
+            "name": "consultation_beneficiary_form",
+            "children": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "contract_person_id",
+                "required": true,
+                "label": "¿Para quién es la consulta?",
+                "data-source": "${data.affiliates}"
+              },
+              {
+                "type": "Dropdown",
+                "name": "specialty",
+                "required": false,
+                "label": "Especialidad médica (opcional)",
+                "data-source": "${data.specialties}"
+              },
+              {
+                "type": "Footer",
+                "label": "Continuar",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "action": "fetch_consultation_doctors",
+                    "contract_person_id": "${form.contract_person_id}",
+                    "specialty": "${form.specialty}",
+                    "doc_type": "${data.doc_type}",
+                    "doc_number": "${data.doc_number}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_DOCTOR_DATE",
+      "title": "Paso 3: Médico y Fecha",
+      "data": {
+        "doctors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            {
+              "id": "doc-1",
+              "title": "Dr(a). Carlos López",
+              "description": "Medicina Interna"
+            }
+          ]
+        },
+        "contract_person_id": { "type": "string", "__example__": "cp-1" },
+        "person_id": { "type": "string", "__example__": "per-1" },
+        "min_booking_date": { "type": "string", "__example__": "2026-11-29" },
+        "max_booking_date": { "type": "string", "__example__": "2026-12-29" },
+        "fairness_summary": { "type": "string", "__example__": "Horizonte permitido: hasta 30 días." }
+      },
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "${data.fairness_summary}"
+          },
+          {
+            "type": "Form",
+            "name": "consultation_doctor_date_form",
+            "children": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "doctor_id",
+                "required": true,
+                "label": "Selecciona el médico",
+                "data-source": "${data.doctors}"
+              },
+              {
+                "type": "DatePicker",
+                "name": "consultation_date",
+                "required": true,
+                "label": "Fecha de consulta",
+                "min-date": "${data.min_booking_date}",
+                "max-date": "${data.max_booking_date}"
+              },
+              {
+                "type": "Footer",
+                "label": "Ver horarios",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "action": "fetch_consultation_slots",
+                    "contract_person_id": "${data.contract_person_id}",
+                    "person_id": "${data.person_id}",
+                    "doctor_id": "${form.doctor_id}",
+                    "consultation_date": "${form.consultation_date}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_SLOT_CONFIRM",
+      "title": "Paso 4: Confirmación",
+      "data": {
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            {
+              "id": "2026-12-01T09:00:00-04:00",
+              "title": "09:00 - 09:30",
+              "description": "Cupo General"
+            }
+          ]
+        },
+        "has_slots": { "type": "boolean", "__example__": true },
+        "availability_message": { "type": "string", "__example__": "Selecciona la hora de tu consulta." },
+        "next_opening_date": { "type": "string", "__example__": "2026-12-03" },
+        "contract_person_id": { "type": "string", "__example__": "cp-1" },
+        "person_id": { "type": "string", "__example__": "per-1" },
+        "doctor_id": { "type": "string", "__example__": "doc-1" },
+        "doctor_name": { "type": "string", "__example__": "Dr(a). Carlos López — Medicina Interna" },
+        "consultation_date": { "type": "string", "__example__": "2026-12-01" }
+      },
+      "terminal": true,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.doctor_name}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.availability_message}"
+          },
+          {
+            "type": "Form",
+            "name": "consultation_confirm_form",
+            "children": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "slot_iso",
+                "required": true,
+                "visible": "${data.has_slots}",
+                "label": "Horario disponible",
+                "data-source": "${data.slots}"
+              },
+              {
+                "type": "TextArea",
+                "name": "notes",
+                "required": false,
+                "visible": "${data.has_slots}",
+                "label": "Motivo de consulta / Notas (opcional)"
+              },
+              {
+                "type": "Footer",
+                "label": "Confirmar cita",
+                "enabled": "${data.has_slots}",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "flow_kind": "consultation",
+                    "contract_person_id": "${data.contract_person_id}",
+                    "person_id": "${data.person_id}",
+                    "doctor_id": "${data.doctor_id}",
+                    "slot_iso": "${form.slot_iso}",
+                    "notes": "${form.notes}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

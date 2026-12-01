@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { resolveQueryRunner } from '../../common/context/request-context';
@@ -24,8 +24,10 @@ import {
   applyExitAllocationsInTx,
   loadTargetBatchesForExit,
   lockVariantOrThrow,
+  resolveAndValidateStaffExitTargetInTx,
   saveInventoryMovement,
 } from '../helpers/inventory-stock-tx.helper';
+import { StaffDispensationService } from './staff-dispensation.service';
 
 export type { DeductStockFefoParams, DeductStockFefoResult };
 
@@ -39,6 +41,8 @@ export class InventoryStockService {
     private readonly batchRepo: Repository<InventoryBatch>,
     @InjectRepository(InventoryMovement)
     private readonly movementRepo: Repository<InventoryMovement>,
+    @Optional()
+    private readonly staffDispensationService?: StaffDispensationService,
   ) {}
 
   @Transactional()
@@ -95,6 +99,12 @@ export class InventoryStockService {
     userId?: string,
   ): Promise<InventoryMovement[]> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const staffTarget = await resolveAndValidateStaffExitTargetInTx(
+      em,
+      this.staffDispensationService,
+      dto,
+      userId,
+    );
     const result = await this.deductStockFefoWithinTransaction(em, {
       variantId: dto.variantId,
       batchId: dto.batchId,
@@ -105,6 +115,16 @@ export class InventoryStockService {
       userId,
       excludeExpired: dto.movementType !== InventoryMovementType.EXIT_EXPIRED,
     });
+    if (staffTarget && this.staffDispensationService) {
+      await this.staffDispensationService.recordDispensation(em, {
+        contractId: staffTarget.contractId,
+        contractPersonId: staffTarget.contractPersonId,
+        eventualityId: staffTarget.eventualityId,
+        inventoryMovementId: result.movements[0]?.id ?? null,
+        metadata: dto.staffDispensation,
+        createdByUserId: userId!,
+      });
+    }
     return result.movements;
   }
 

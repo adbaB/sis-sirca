@@ -19,6 +19,7 @@ import {
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
+import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import {
@@ -363,5 +364,121 @@ describe('EventualityInventoryService', () => {
     await expect(
       service.dispatchFromInventory('missing', { items: [{ variantId: 'v', quantity: 1 }] }),
     ).rejects.toThrow(EntityNotFoundException);
+  });
+
+  it('dispatchFromInventory exige staffDispensation cuando el contrato es isInternalStaff=true', async () => {
+    const mockStaffDispensationService = {
+      resolveTargetIfInternalStaff: vi.fn().mockResolvedValue({
+        contractId: 'ctr-staff-1',
+        contractPersonId: 'cp-staff-1',
+        eventualityId: 'evt-staff-1',
+      }),
+      recordDispensation: vi.fn(),
+    };
+    const staffSvc = new EventualityInventoryService(
+      mockDataSource as DataSource,
+      mockInventoryStockService as InventoryStockService,
+      mockCoveragePeriodService as CoveragePeriodService,
+      mockSystemSettingsService as SystemSettingsService,
+      mockStaffDispensationService as unknown as StaffDispensationService,
+    );
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-staff-1',
+        status: EventualityStatus.CLINIC_PROCESS,
+        coveragePeriodId: 'period-1',
+      }),
+    });
+
+    await expect(
+      staffSvc.dispatchFromInventory(
+        'evt-staff-1',
+        { items: [{ variantId: 'var-1', quantity: 1 }] },
+        'user-1',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
+    expect(mockInventoryStockService.deductStockFefoWithinTransaction).not.toHaveBeenCalled();
+    expect(mockStaffDispensationService.recordDispensation).not.toHaveBeenCalled();
+  });
+
+  it('dispatchFromInventory registra StaffDispensationRecord atómicamente para personal interno SIRCA', async () => {
+    const mockStaffDispensationService = {
+      resolveTargetIfInternalStaff: vi.fn().mockResolvedValue({
+        contractId: 'ctr-staff-1',
+        contractPersonId: 'cp-staff-1',
+        eventualityId: 'evt-staff-1',
+      }),
+      recordDispensation: vi.fn().mockResolvedValue({ id: 'disp-1' }),
+    };
+    const staffSvc = new EventualityInventoryService(
+      mockDataSource as DataSource,
+      mockInventoryStockService as InventoryStockService,
+      mockCoveragePeriodService as CoveragePeriodService,
+      mockSystemSettingsService as SystemSettingsService,
+      mockStaffDispensationService as unknown as StaffDispensationService,
+    );
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-staff-1',
+        claimNumber: '2026000800',
+        status: EventualityStatus.CLINIC_PROCESS,
+        coveragePeriodId: 'period-1',
+        appliedFactor: 2.0,
+        totalCost: 0,
+        reservedCoverageAmount: 0,
+        totalCoverageDeducted: 0,
+      }),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(InventoryProduct, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'prod-1',
+        name: 'Acetaminofén',
+        productType: InventoryProductType.MEDICAMENTO,
+        isCoveredByPolicy: true,
+      }),
+    });
+    repos.set(EventualityExtractionDetail, {
+      create: vi.fn((d) => ({ id: 'eed-staff-1', ...d })),
+      save: vi.fn(async (d) => d),
+    });
+    vi.mocked(mockInventoryStockService.deductStockFefoWithinTransaction!).mockResolvedValue({
+      variant: {
+        id: 'var-1',
+        productId: 'prod-1',
+        sku: 'ACET-500',
+        concentration: '500mg',
+        presentation: 'Tableta',
+        salePrice: null,
+      } as InventoryProductVariant,
+      movements: [{ id: 'mov-staff-1', quantity: 1, unitCost: 3 } as InventoryMovement],
+      weightedUnitCost: 3,
+      totalCost: 3,
+    });
+
+    const metadata = {
+      clinicalReason: 'Dolor agudo post consulta APS',
+      staffDepartment: 'Operaciones',
+      staffRole: 'Analista',
+      authorizerUserId: '11111111-1111-4111-8111-111111111111',
+    };
+
+    await staffSvc.dispatchFromInventory(
+      'evt-staff-1',
+      { items: [{ variantId: 'var-1', quantity: 1 }], staffDispensation: metadata },
+      'user-1',
+    );
+
+    expect(mockStaffDispensationService.recordDispensation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        contractId: 'ctr-staff-1',
+        contractPersonId: 'cp-staff-1',
+        eventualityId: 'evt-staff-1',
+        inventoryMovementId: 'mov-staff-1',
+        metadata,
+        createdByUserId: 'user-1',
+      }),
+    );
   });
 });

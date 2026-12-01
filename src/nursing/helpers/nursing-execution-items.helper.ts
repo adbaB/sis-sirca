@@ -22,6 +22,7 @@ import {
 export interface NursingTotals {
   readonly totalCost: number;
   readonly totalCoverageRequested: number;
+  readonly firstMovementId?: string | null;
 }
 
 /**
@@ -47,6 +48,7 @@ export async function processAppliedMedicationsInTx(
 
   let totalCost = 0;
   let totalCoverageRequested = 0;
+  let firstMovementId: string | null = null;
   for (const item of ordered) {
     const input = appliedMap.get(item.id);
     if (!input || !input.isApplied || input.quantityApplied <= 0) {
@@ -92,10 +94,13 @@ export async function processAppliedMedicationsInTx(
     item.extractionDetailId = recorded.details[0]?.id ?? null;
     await itemRepo.save(item);
 
+    if (!firstMovementId && deduction.movements[0]?.id) {
+      firstMovementId = deduction.movements[0].id;
+    }
     totalCost = roundMoney(totalCost + recorded.totalCost);
     totalCoverageRequested = roundMoney(totalCoverageRequested + recorded.totalCoverageRequested);
   }
-  return { totalCost, totalCoverageRequested };
+  return { totalCost, totalCoverageRequested, firstMovementId };
 }
 
 /**
@@ -119,6 +124,7 @@ export async function processMaterialsInTx(
 
   let totalCost = 0;
   let totalCoverageRequested = 0;
+  let firstMovementId: string | null = null;
   for (const mat of sorted) {
     const variant = await variantRepo.findOne({ where: { id: mat.variantId } });
     if (!variant) throw new EntityNotFoundException('InventoryProductVariant', mat.variantId);
@@ -161,8 +167,11 @@ export async function processMaterialsInTx(
       }),
     );
 
+    if (!firstMovementId && deduction.movements[0]?.id) {
+      firstMovementId = deduction.movements[0].id;
+    }
     totalCost = roundMoney(totalCost + recorded.totalCost);
     totalCoverageRequested = roundMoney(totalCoverageRequested + recorded.totalCoverageRequested);
   }
-  return { totalCost, totalCoverageRequested };
+  return { totalCost, totalCoverageRequested, firstMovementId };
 }

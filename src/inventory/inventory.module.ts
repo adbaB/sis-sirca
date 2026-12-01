@@ -14,6 +14,7 @@ import { InventoryCategory } from './entities/inventory-category.entity';
 import { InventoryMovement } from './entities/inventory-movement.entity';
 import { InventoryProduct } from './entities/inventory-product.entity';
 import { InventoryProductVariant } from './entities/inventory-product-variant.entity';
+import { StaffDispensationRecord } from './entities/staff-dispensation-record.entity';
 import { InventoryActiveIngredientsService } from './services/inventory-active-ingredients.service';
 import { InventoryAdjustmentsQueryService } from './services/inventory-adjustments-query.service';
 import { InventoryAdjustmentsService } from './services/inventory-adjustments.service';
@@ -23,6 +24,7 @@ import { InventoryProductsService } from './services/inventory-products.service'
 import { InventoryStockQueryService } from './services/inventory-stock-query.service';
 import { InventoryStockService } from './services/inventory-stock.service';
 import { InventoryVariantsService } from './services/inventory-variants.service';
+import { StaffDispensationService } from './services/staff-dispensation.service';
 
 @Module({
   imports: [
@@ -37,6 +39,7 @@ import { InventoryVariantsService } from './services/inventory-variants.service'
       InventoryMovement,
       InventoryAdjustmentDocument,
       InventoryAdjustmentItem,
+      StaffDispensationRecord,
     ]),
   ],
   controllers: [
@@ -55,6 +58,7 @@ import { InventoryVariantsService } from './services/inventory-variants.service'
     InventoryPdfService,
     InventoryVariantsService,
     InventoryProductsService,
+    StaffDispensationService,
   ],
   exports: [
     InventoryCategoriesService,
@@ -65,6 +69,7 @@ import { InventoryVariantsService } from './services/inventory-variants.service'
     InventoryAdjustmentsService,
     InventoryVariantsService,
     InventoryProductsService,
+    StaffDispensationService,
   ],
 })
 export class InventoryModule {}

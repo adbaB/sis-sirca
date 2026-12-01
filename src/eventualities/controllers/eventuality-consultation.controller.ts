@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import type { JwtPayload } from '../../auth/guards/auth.guard';
 import { CurrentUser, RequirePermissions } from '../../auth/decorators';
+import { EventualityConsultationLifecycleService } from '../services/eventuality-consultation-lifecycle.service';
 import { EventualityConsultationService } from '../services/eventuality-consultation.service';
 import {
   CancelConsultationDto,
@@ -11,7 +12,10 @@ import {
 
 @Controller('eventualities')
 export class EventualityConsultationController {
-  constructor(private readonly consultationService: EventualityConsultationService) {}
+  constructor(
+    private readonly consultationService: EventualityConsultationService,
+    private readonly lifecycleService: EventualityConsultationLifecycleService,
+  ) {}
 
   @Post('consultations')
   @RequirePermissions('create:eventualities', 'create:advisor-payments')
@@ -32,7 +36,7 @@ export class EventualityConsultationController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: RescheduleConsultationDto,
   ) {
-    return this.consultationService.rescheduleConsultation(id, dto, user?.userId);
+    return this.lifecycleService.rescheduleConsultation(id, dto, user?.userId);
   }
 
   @Patch('consultations/:id/cancel')
@@ -48,7 +52,7 @@ export class EventualityConsultationController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: CancelConsultationDto,
   ) {
-    return this.consultationService.cancelConsultation(id, dto, user?.userId);
+    return this.lifecycleService.cancelConsultation(id, dto, user?.userId);
   }
 
   @Get('doctor/consultations-calendar')
@@ -63,6 +67,6 @@ export class EventualityConsultationController {
     @CurrentUser() user: JwtPayload,
     @Query() query: FindDoctorConsultationsCalendarDto,
   ) {
-    return this.consultationService.getDoctorConsultationsCalendar(user?.userId, query);
+    return this.lifecycleService.getDoctorConsultationsCalendar(user?.userId, query);
   }
 }

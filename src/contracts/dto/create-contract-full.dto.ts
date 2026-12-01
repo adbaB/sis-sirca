@@ -77,6 +77,10 @@ export class CreateContractFullDto {
   excludeFromNextBilling?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  isInternalStaff?: boolean;
+
+  @IsOptional()
   @IsInt({ message: 'El día de corte debe ser un número entero' })
   @Min(1, { message: 'El día de corte no puede ser menor a 1' })
   @Max(31, { message: 'El día de corte no puede ser mayor a 31' })

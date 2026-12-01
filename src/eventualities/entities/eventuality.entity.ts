@@ -24,26 +24,30 @@ import type { EventualityServiceRequest } from './eventuality-service-request.en
 import type { Doctor } from '../../doctors/entities/doctor.entity';
 import type { MedicalService } from '../../plans/entities/medical-service.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
+import {
+  EVENTUALITY_CHECK_BOOKING_CHANNEL as CHK_CHANNEL,
+  EVENTUALITY_CHECK_BOOKING_POOL as CHK_POOL,
+  EVENTUALITY_CHECK_PRIORITY_TIER as CHK_TIER,
+  EVENTUALITY_CHECK_STATUS as CHK_STATUS,
+  EVENTUALITY_CHECK_TYPE as CHK_TYPE,
+  EventualityStatus,
+  EventualityType,
+} from '../enums/eventuality.enum';
+import { BookingChannel, BookingPool, PriorityTier } from '../enums/consultation-fairness.enum';
 
-export enum EventualityType {
-  EMERGENCY = 'EMERGENCY',
-  HOSPITALIZATION = 'HOSPITALIZATION',
-  APS = 'APS',
-  CONSULTATION = 'CONSULTATION',
-  STUDY = 'STUDY',
-}
+export { EventualityStatus, EventualityType };
 
-export enum EventualityStatus {
-  PENDING_APPROVAL = 'PENDING_APPROVAL',
-  CLINIC_PROCESS = 'CLINIC_PROCESS',
-  DOCTOR_QUEUE = 'DOCTOR_QUEUE',
-  SCHEDULED = 'SCHEDULED',
-  WAITING_INVOICE = 'WAITING_INVOICE',
-  UNDER_ADMIN_REVIEW = 'UNDER_ADMIN_REVIEW',
-  CLOSED = 'CLOSED',
-  CANCELLED = 'CANCELLED',
-  REJECTED = 'REJECTED',
-}
+const MONEY_COL = {
+  type: 'decimal' as const,
+  precision: 10,
+  scale: 2,
+  default: 0.0,
+  transformer: decimalTransformer,
+};
+const fk = (name: string, foreignKeyConstraintName: string) => ({
+  name,
+  foreignKeyConstraintName,
+});
 
 @Entity('eventualities')
 @Index('UQ_eventualities_claim_number', ['claimNumber'], {
@@ -56,17 +60,14 @@ export enum EventualityStatus {
 @Index('IDX_eventualities_parent_id', ['parentEventuality'])
 @Index('IDX_eventualities_type_status', ['type', 'status'])
 @Index('IDX_eventualities_created_at', ['createdAt'])
-@Check(
-  'CHK_eventualities_type',
-  `"type" IN ('EMERGENCY', 'HOSPITALIZATION', 'APS', 'CONSULTATION', 'STUDY')`,
-)
-@Check(
-  'CHK_eventualities_status',
-  `"status" IN ('PENDING_APPROVAL', 'CLINIC_PROCESS', 'DOCTOR_QUEUE', 'SCHEDULED', 'WAITING_INVOICE', 'UNDER_ADMIN_REVIEW', 'CLOSED', 'CANCELLED', 'REJECTED')`,
-)
+@Check('CHK_eventualities_type', CHK_TYPE)
+@Check('CHK_eventualities_status', CHK_STATUS)
 @Check('CHK_eventualities_total_cost', '"total_cost" >= 0')
 @Check('CHK_eventualities_total_coverage', '"total_coverage_deducted" >= 0')
 @Check('CHK_eventualities_reserved_coverage', '"reserved_coverage_amount" >= 0')
+@Check('CHK_eventualities_booking_pool', CHK_POOL)
+@Check('CHK_eventualities_priority_tier', CHK_TIER)
+@Check('CHK_eventualities_booking_channel', CHK_CHANNEL)
 export class Eventuality {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -88,30 +89,21 @@ export class Eventuality {
   personId: string;
 
   @ManyToOne('ContractPerson', { nullable: false, onDelete: 'RESTRICT' })
-  @JoinColumn({
-    name: 'contract_person_id',
-    foreignKeyConstraintName: 'FK_eventualities_contract_person',
-  })
+  @JoinColumn(fk('contract_person_id', 'FK_eventualities_contract_person'))
   contractPerson: ContractPerson;
 
   @Column({ type: 'uuid', name: 'contract_person_id' })
   contractPersonId: string;
 
   @ManyToOne('ContractCoveragePeriod', { nullable: false, onDelete: 'RESTRICT' })
-  @JoinColumn({
-    name: 'coverage_period_id',
-    foreignKeyConstraintName: 'FK_eventualities_coverage_period',
-  })
+  @JoinColumn(fk('coverage_period_id', 'FK_eventualities_coverage_period'))
   coveragePeriod: ContractCoveragePeriod;
 
   @Column({ type: 'uuid', name: 'coverage_period_id' })
   coveragePeriodId: string;
 
   @ManyToOne('Eventuality', { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({
-    name: 'parent_eventuality_id',
-    foreignKeyConstraintName: 'FK_eventualities_parent',
-  })
+  @JoinColumn(fk('parent_eventuality_id', 'FK_eventualities_parent'))
   parentEventuality?: Eventuality | null;
 
   @Column({ type: 'uuid', name: 'parent_eventuality_id', nullable: true })
@@ -122,7 +114,7 @@ export class Eventuality {
   doctorId?: string | null;
 
   @ManyToOne('Doctor', { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({ name: 'doctor_id', foreignKeyConstraintName: 'FK_eventualities_doctor' })
+  @JoinColumn(fk('doctor_id', 'FK_eventualities_doctor'))
   doctor?: Doctor | null;
 
   @Index('IDX_eventualities_medical_service_id')
@@ -130,10 +122,7 @@ export class Eventuality {
   medicalServiceId?: string | null;
 
   @ManyToOne('MedicalService', { nullable: true, onDelete: 'SET NULL' })
-  @JoinColumn({
-    name: 'medical_service_id',
-    foreignKeyConstraintName: 'FK_eventualities_medical_service',
-  })
+  @JoinColumn(fk('medical_service_id', 'FK_eventualities_medical_service'))
   medicalService?: MedicalService | null;
 
   @Column({ type: 'text', name: 'clinic_name', nullable: true })
@@ -160,14 +149,7 @@ export class Eventuality {
   @Column({ type: 'date', name: 'exchange_rate_date', nullable: true })
   exchangeRateDate?: string | Date | null;
 
-  @Column({
-    type: 'decimal',
-    precision: 10,
-    scale: 2,
-    name: 'applied_exchange_rate',
-    nullable: true,
-    transformer: decimalTransformer,
-  })
+  @Column({ ...MONEY_COL, default: undefined, name: 'applied_exchange_rate', nullable: true })
   appliedExchangeRate?: number | null;
 
   @Column({
@@ -180,34 +162,13 @@ export class Eventuality {
   })
   appliedFactor: number;
 
-  @Column({
-    type: 'decimal',
-    precision: 10,
-    scale: 2,
-    default: 0.0,
-    name: 'total_cost',
-    transformer: decimalTransformer,
-  })
+  @Column({ ...MONEY_COL, name: 'total_cost' })
   totalCost: number;
 
-  @Column({
-    type: 'decimal',
-    precision: 10,
-    scale: 2,
-    default: 0.0,
-    name: 'total_coverage_deducted',
-    transformer: decimalTransformer,
-  })
+  @Column({ ...MONEY_COL, name: 'total_coverage_deducted' })
   totalCoverageDeducted: number;
 
-  @Column({
-    type: 'decimal',
-    precision: 10,
-    scale: 2,
-    default: 0.0,
-    name: 'reserved_coverage_amount',
-    transformer: decimalTransformer,
-  })
+  @Column({ ...MONEY_COL, name: 'reserved_coverage_amount' })
   reservedCoverageAmount: number;
 
   @Column({ type: 'text', nullable: true })
@@ -228,25 +189,46 @@ export class Eventuality {
   @Column({ type: 'text', name: 'rejection_reason', nullable: true })
   rejectionReason?: string | null;
 
-  @OneToMany('EventualityExtractionDetail', (item: EventualityExtractionDetail) => item.eventuality)
+  @Column({ type: 'varchar', length: 20, name: 'queue_number', nullable: true })
+  queueNumber?: string | null;
+
+  @Column({ type: 'timestamptz', name: 'called_at', nullable: true })
+  calledAt?: Date | null;
+
+  @Column({ type: 'varchar', length: 20, name: 'booking_pool', nullable: true })
+  bookingPool?: BookingPool | null;
+
+  @Column({ type: 'varchar', length: 20, name: 'priority_tier', nullable: true })
+  priorityTier?: PriorityTier | null;
+
+  @Column({ type: 'varchar', length: 20, name: 'booking_channel', nullable: true })
+  bookingChannel?: BookingChannel | null;
+
+  @Column({ type: 'text', name: 'fairness_override_reason', nullable: true })
+  fairnessOverrideReason?: string | null;
+
+  @Column({ type: 'boolean', name: 'is_medical_follow_up', default: false })
+  isMedicalFollowUp: boolean;
+
+  @OneToMany('EventualityExtractionDetail', 'eventuality')
   extractionDetails?: EventualityExtractionDetail[];
 
-  @OneToOne('EventualityMedicalReport', (report: EventualityMedicalReport) => report.eventuality)
+  @OneToOne('EventualityMedicalReport', 'eventuality')
   medicalReport?: EventualityMedicalReport | null;
 
-  @OneToMany('EventualityMovement', (movement: EventualityMovement) => movement.eventuality)
+  @OneToMany('EventualityMovement', 'eventuality')
   movements?: EventualityMovement[];
 
-  @OneToMany('EventualityProviderInvoice', (inv: EventualityProviderInvoice) => inv.eventuality)
+  @OneToMany('EventualityProviderInvoice', 'eventuality')
   providerInvoices?: EventualityProviderInvoice[];
 
-  @OneToMany('EventualityTreatmentItem', (item: EventualityTreatmentItem) => item.eventuality)
+  @OneToMany('EventualityTreatmentItem', 'eventuality')
   treatmentItems?: EventualityTreatmentItem[];
 
-  @OneToMany('EventualityServiceRequest', (req: EventualityServiceRequest) => req.eventuality)
+  @OneToMany('EventualityServiceRequest', 'eventuality')
   serviceRequests?: EventualityServiceRequest[];
 
-  @OneToMany('Eventuality', (evt: Eventuality) => evt.parentEventuality)
+  @OneToMany('Eventuality', 'parentEventuality')
   childEventualities?: Eventuality[];
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })

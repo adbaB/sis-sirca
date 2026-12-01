@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
@@ -13,10 +7,7 @@ import {
   EventualityExtractionDetail,
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
-import {
-  EventualityMedicalReport,
-  MedicalReportExtractionStatus,
-} from '../entities/eventuality-medical-report.entity';
+import { EventualityMedicalReport } from '../entities/eventuality-medical-report.entity';
 import { EventualityMovement } from '../entities/eventuality-movement.entity';
 import { EventualityProviderInvoice } from '../entities/eventuality-provider-invoice.entity';
 import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
@@ -44,17 +35,14 @@ import { EventualityFinalizationService } from './eventuality-finalization.servi
 import { EventualityStudyService } from './eventuality-study.service';
 import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
 import { ServiceFrequencyService } from './service-frequency.service';
+import { EventualityQueueService } from './eventuality-queue.service';
 import { ExchangeRateService } from '../../exchange-rate/services/exchange-rate.service';
 import { MetaWhatsappService } from '../../chatbot/services/meta-whatsapp.service';
 import { normalizeWhatsappPhone } from '../../chatbot/utils/phone.util';
 import { WHATSAPP_TEMPLATES } from '../../chatbot/constants/whatsapp-templates.contants';
-import { DateTime } from 'luxon';
-import {
-  CARACAS_ZONE,
-  formatToISODateString,
-  getCaracasTodayJSDate,
-} from '../../common/utils/date.util';
+import { formatToISODateString, getCaracasTodayJSDate } from '../../common/utils/date.util';
 import { generateClaimNumber } from '../helpers/claim-number-generator.helper';
+import { createApsDraftMedicalReport } from '../helpers/consultation-artifacts.helper';
 import { calculateCoverageCapAndExcess } from '../helpers/eventuality-hospitalization.helper';
 import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
@@ -117,6 +105,7 @@ export class EventualitiesService {
     private readonly eventualityStudyService: EventualityStudyService,
     private readonly eventualityClinicalAttentionService: EventualityClinicalAttentionService,
     private readonly serviceFrequencyService: ServiceFrequencyService,
+    private readonly eventualityQueueService: EventualityQueueService,
   ) {}
 
   /**
@@ -1055,15 +1044,32 @@ export class EventualitiesService {
         eventuality.totalCoverageDeducted = coverageToLock;
       }
 
-      // Generar correlativo de siniestro atómico numérico
       const claimResult = await generateClaimNumber(manager);
       eventuality.claimNumber = claimResult.claimNumber;
-      eventuality.status = EventualityStatus.CLINIC_PROCESS;
+      const isAps = eventuality.type === EventualityType.APS;
+      eventuality.status = isAps
+        ? EventualityStatus.DOCTOR_QUEUE
+        : EventualityStatus.CLINIC_PROCESS;
+      if (isAps && !eventuality.queueNumber) {
+        const adm = eventuality.admissionDate ?? new Date();
+        eventuality.queueNumber = await this.eventualityQueueService.assignDailyQueueNumber(
+          manager,
+          adm,
+        );
+      }
       eventuality.approvedAt = new Date();
       eventuality.approvedBy = user?.userId ?? 'ADMIN';
 
       return manager.getRepository(Eventuality).save(eventuality);
     });
+
+    if (approved.type === EventualityType.APS) {
+      this.eventualityQueueService.emitQueueUpdated({
+        action: 'ENQUEUED',
+        eventualityId: approved.id,
+        queueNumber: approved.queueNumber ?? null,
+      });
+    }
 
     const alertConfig = await this.getConsumptionAlertConfig();
     const typeLabel =
@@ -1269,7 +1275,7 @@ export class EventualitiesService {
    * Se inicia en estado DOCTOR_QUEUE para atención médica.
    */
   async createAps(dto: CreateApsDto): Promise<Eventuality> {
-    return this.dataSource.transaction(async (manager: EntityManager) => {
+    const created = await this.dataSource.transaction(async (manager: EntityManager) => {
       const person = await manager.getRepository(Person).findOne({ where: { id: dto.personId } });
       if (!person) {
         throw new NotFoundException(`Persona con ID "${dto.personId}" no encontrada.`);
@@ -1300,8 +1306,9 @@ export class EventualitiesService {
         );
       }
 
+      const isInternalStaff = Boolean(contract.isInternalStaff);
       const period = await this.coveragePeriodService.getOrCreateActivePeriod(cp.id, manager);
-      if (Number(period.remainingCoverage) <= 0) {
+      if (!isInternalStaff && Number(period.remainingCoverage) <= 0) {
         throw new BadRequestException(
           'El afiliado no posee cobertura disponible en su período anual vigente ($0.00 restante).',
         );
@@ -1366,12 +1373,16 @@ export class EventualitiesService {
           : 100;
 
       const requiresApproval =
-        alertConfig.enabled && projectedPercentage >= alertConfig.consumptionThresholdPercentage;
-
+        !isInternalStaff &&
+        alertConfig.enabled &&
+        projectedPercentage >= alertConfig.consumptionThresholdPercentage;
       if (requiresApproval) {
         status = EventualityStatus.PENDING_APPROVAL;
       } else {
-        if (estimatedCoverageToLock > 0) {
+        if (
+          estimatedCoverageToLock > 0 &&
+          (!isInternalStaff || Number(period.remainingCoverage) >= estimatedCoverageToLock)
+        ) {
           await this.coveragePeriodService.lockCoverageAmount(
             period.id,
             estimatedCoverageToLock,
@@ -1383,8 +1394,15 @@ export class EventualitiesService {
         claimNumber = claimResult.claimNumber;
       }
 
+      const admissionDate = dto.admissionDate ? new Date(dto.admissionDate) : new Date();
+      const queueNumber =
+        status === EventualityStatus.DOCTOR_QUEUE
+          ? await this.eventualityQueueService.assignDailyQueueNumber(manager, admissionDate)
+          : null;
+
       const eventuality = manager.getRepository(Eventuality).create({
         claimNumber,
+        queueNumber,
         type: EventualityType.APS,
         status,
         requiresApproval,
@@ -1392,7 +1410,7 @@ export class EventualitiesService {
         contractPersonId: cp.id,
         coveragePeriodId: period.id,
         clinicName: dto.clinicName || 'Centro Médico SIRCA',
-        admissionDate: dto.admissionDate ? new Date(dto.admissionDate) : new Date(),
+        admissionDate,
         appliedFactor,
         reservedCoverageAmount: lockedAmount,
         totalCost: estimatedCost,
@@ -1404,25 +1422,22 @@ export class EventualitiesService {
       });
 
       const saved = await manager.getRepository(Eventuality).save(eventuality);
-
-      // Crear informe médico inicial en borrador
-      const initialReport = manager.getRepository(EventualityMedicalReport).create({
-        eventualityId: saved.id,
-        status: MedicalReportExtractionStatus.PROCESSING,
-        reportType: 'INFORME DE ATENCIÓN PRIMARIA EN SALUD (APS)',
-        reportDate: formatToISODateString(saved.admissionDate || new Date()),
-        reportTime: DateTime.fromJSDate(saved.admissionDate || new Date())
-          .setZone(CARACAS_ZONE)
-          .toFormat('HH:mm'),
-        doctorId,
-      });
-      await manager.getRepository(EventualityMedicalReport).save(initialReport);
+      await createApsDraftMedicalReport(manager, saved, doctorId);
 
       saved.person = person;
       saved.contractPerson = cp;
       saved.coveragePeriod = period;
       return saved;
     });
+
+    if (created.status === EventualityStatus.DOCTOR_QUEUE) {
+      this.eventualityQueueService.emitQueueUpdated({
+        action: 'ENQUEUED',
+        eventualityId: created.id,
+        queueNumber: created.queueNumber ?? null,
+      });
+    }
+    return created;
   }
 
   /**
@@ -1561,34 +1576,10 @@ export class EventualitiesService {
   }
 
   /**
-   * Asigna un paciente de la cola general al médico que lo toma.
+   * Asigna un paciente de la cola general al médico que lo toma delegando al servicio de cola.
    */
   async claimPatient(eventualityId: string, userId: string): Promise<Eventuality> {
-    const user = await this.dataSource.getRepository(User).findOne({
-      where: { id: userId },
-      relations: { doctor: true },
-    });
-    if (!user || !user.doctorId || !user.doctor) {
-      throw new BadRequestException(
-        'Tu usuario no tiene un perfil médico vinculado para atender pacientes.',
-      );
-    }
-    if (user.doctor.isMedicalAuditor) {
-      throw new ForbiddenException(
-        'El perfil de Médico Auditor es de solo lectura y no permite reclamar pacientes en cola.',
-      );
-    }
-    if (user.doctor.canAttendAps === false) {
-      throw new ForbiddenException(
-        'Tu perfil médico no está habilitado para atender pacientes en la cola APS.',
-      );
-    }
-
-    const eventuality = await this.eventualityRepo.findOne({ where: { id: eventualityId } });
-    if (!eventuality) throw new NotFoundException(`Eventualidad no encontrada.`);
-
-    eventuality.doctorId = user.doctorId;
-    return this.eventualityRepo.save(eventuality);
+    return this.eventualityQueueService.claimPatient(eventualityId, userId);
   }
 
   /**
@@ -1599,7 +1590,19 @@ export class EventualitiesService {
     dto: SaveApsConsultationDto,
     userId: string,
   ): Promise<Eventuality> {
-    return this.eventualityClinicalAttentionService.saveApsConsultation(eventualityId, dto, userId);
+    const saved = await this.eventualityClinicalAttentionService.saveApsConsultation(
+      eventualityId,
+      dto,
+      userId,
+    );
+    if (dto.completeConsultation && saved.type === EventualityType.APS) {
+      this.eventualityQueueService.emitQueueUpdated({
+        action: 'ATTENDED',
+        eventualityId: saved.id,
+        queueNumber: saved.queueNumber ?? null,
+      });
+    }
+    return saved;
   }
 
   /**

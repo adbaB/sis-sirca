@@ -7,6 +7,10 @@ import { LoginDto } from './dto/login.dto';
 import type { JwtPayload } from './guards';
 import { EntityNotFoundException } from '../common/exceptions/domain-exceptions';
 
+const STANDARD_SESSION_MAX_AGE_SECONDS = 8 * 60 * 60;
+const QUEUE_DISPLAY_SESSION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
+const QUEUE_DISPLAY_ONLY_PERMISSION = 'read:queue-display';
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -44,12 +48,23 @@ export class AuthService {
       doctorId: user.doctorId ?? null,
     };
 
-    const accessToken = await this.jwtService.signAsync(payload);
+    const userSummary = this.buildUserSummary(user);
+    const isQueueDisplayOnly = this.isQueueDisplayOnlyPermissions(userSummary.permissions);
+    const accessToken = isQueueDisplayOnly
+      ? await this.jwtService.signAsync(payload, { expiresIn: '7d' })
+      : await this.jwtService.signAsync(payload);
 
     return {
       accessToken,
-      user: this.buildUserSummary(user),
+      sessionMaxAgeSeconds: isQueueDisplayOnly
+        ? QUEUE_DISPLAY_SESSION_MAX_AGE_SECONDS
+        : STANDARD_SESSION_MAX_AGE_SECONDS,
+      user: userSummary,
     };
+  }
+
+  private isQueueDisplayOnlyPermissions(permissions: readonly string[]): boolean {
+    return permissions.length === 1 && permissions[0] === QUEUE_DISPLAY_ONLY_PERMISSION;
   }
 
   /**

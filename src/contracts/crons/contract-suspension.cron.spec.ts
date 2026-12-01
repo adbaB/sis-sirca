@@ -259,4 +259,26 @@ describe('ContractSuspensionCron', () => {
     expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
     expect(mockQueryRunner.release).toHaveBeenCalled();
   });
+
+  it('debe filtrar isInternalStaff: false y omitir contratos de personal interno en evaluación', async () => {
+    const internalContract = {
+      ...createMockContract('c-staff', 'SIR-STAFF-001', 5),
+      isInternalStaff: true,
+    } as Contract;
+    mockContractRepository.find.mockResolvedValueOnce([internalContract]).mockResolvedValueOnce([]);
+    mockQueryRunner.manager.findOne.mockResolvedValue(internalContract);
+
+    await service.processContractSuspensions();
+
+    expect(mockContractRepository.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: ContractStatus.ACTIVE,
+          isInternalStaff: false,
+        }),
+      }),
+    );
+    expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+    expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
 });

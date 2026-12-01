@@ -1257,4 +1257,75 @@ describe('ContractVerificationService', () => {
       await expect(service.verifyUnified('Z-99999999')).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('isInternalStaff propagation', () => {
+    it('should propagate isInternalStaff in beneficiaryContracts and ownerContracts', async () => {
+      const mockPerson = {
+        id: 'p-staff',
+        name: 'Laura SIRCA',
+        typeIdentityCard: TypeIdentityCard.V,
+        identityCard: '19888777',
+        status: PersonStatus.ACTIVE,
+      } as Person;
+
+      jest.spyOn(personsService, 'findByIdentityCard').mockResolvedValue(mockPerson);
+      jest
+        .spyOn(contractPersonsRepository, 'find')
+        .mockResolvedValueOnce([
+          {
+            id: 'cp-ben',
+            role: PersonRole.AFILIADO,
+            contract: {
+              id: 'c-staff',
+              code: 'SIR-INT-001',
+              status: ContractStatus.ACTIVE,
+              isInternalStaff: true,
+              affiliationDate: new Date('2026-05-01'),
+            },
+            plan: { name: 'Plan Interno' },
+          } as unknown as ContractPerson,
+        ])
+        .mockResolvedValueOnce([
+          {
+            id: 'cp-own',
+            role: PersonRole.TITULAR,
+            isBillingOwner: true,
+            contract: { id: 'c-staff' },
+          } as unknown as ContractPerson,
+        ]);
+
+      jest.spyOn(contractsRepository, 'find').mockResolvedValueOnce([
+        {
+          id: 'c-staff',
+          code: 'SIR-INT-001',
+          status: ContractStatus.ACTIVE,
+          isInternalStaff: true,
+          affiliationDate: new Date('2026-05-01'),
+          cutoffDay: 5,
+          contractPersons: [],
+        } as unknown as Contract,
+      ]);
+
+      const result = await service.verifyPersonAffiliation(TypeIdentityCard.V, '19888777');
+
+      expect(result.beneficiaryContracts[0].isInternalStaff).toBe(true);
+      expect(result.ownerContracts[0].isInternalStaff).toBe(true);
+    });
+
+    it('should propagate isInternalStaff in verifyContractByCode', async () => {
+      jest.spyOn(contractsRepository, 'findOne').mockResolvedValueOnce({
+        id: 'c-staff',
+        code: 'SIR-INT-002',
+        status: ContractStatus.ACTIVE,
+        isInternalStaff: true,
+        affiliationDate: new Date('2026-05-01'),
+        cutoffDay: 5,
+        contractPersons: [],
+      } as unknown as Contract);
+
+      const result = await service.verifyContractByCode('SIR-INT-002');
+
+      expect(result.contract.isInternalStaff).toBe(true);
+    });
+  });
 });

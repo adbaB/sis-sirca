@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/nestjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { Contract, ContractStatus } from '../../contracts/entities/contract.entity';
+import { isBillingExemptContract } from '../../contracts/helpers/staff-contract.helper';
 import { InvoiceGenerationService } from '../invoices/services/invoice-generation.service';
 import { getCaracasNow } from '../../common/utils/date.util';
 
@@ -42,7 +43,10 @@ export class GenerateMonthlyInvoices {
 
     while (true) {
       const contracts = await this.contractRepository.find({
-        where: { status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]) },
+        where: {
+          status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+          isInternalStaff: false,
+        },
         order: { id: 'ASC' },
         skip: offset,
         take: chunkSize,
@@ -63,6 +67,10 @@ export class GenerateMonthlyInvoices {
   }
 
   private async processContract(contract: Contract, billingMonth: string) {
+    if (isBillingExemptContract(contract)) {
+      return;
+    }
+
     // Manejar exclusión de facturación antes de delegar al servicio.
     // Esta validación permanece en el cron porque `excludeFromNextBilling`
     // es un concepto del ciclo automático, no de la creación de facturas en general.

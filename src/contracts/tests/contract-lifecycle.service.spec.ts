@@ -35,6 +35,7 @@ describe('ContractLifecycleService', () => {
     retentionPercentage: 0,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     affiliationDate: new Date('2026-08-01'),
     cutoffDay: 5,
     inactivationReason: null as unknown as string,

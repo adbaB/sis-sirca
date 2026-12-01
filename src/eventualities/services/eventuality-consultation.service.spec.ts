@@ -1,17 +1,15 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataSource } from 'typeorm';
-import { EventualityConsultationService } from './eventuality-consultation.service';
-import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
-import { SystemSettingsService } from '../../system-settings/system-settings.service';
-import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
-import { ServiceFrequencyService } from './service-frequency.service';
-import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
+import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
 import { ExclusionSource } from '../../contracts/entities/exclusion-source.enum';
-import {
-  InvalidDomainOperationException,
-  UnauthorizedDomainException,
-} from '../../common/exceptions/domain-exceptions';
+import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
+import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
+import { BookingChannel, BookingPool, PriorityTier } from '../enums/consultation-fairness.enum';
+import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
+import { ConsultationFairnessService } from './consultation-fairness.service';
+import { EventualityConsultationService } from './eventuality-consultation.service';
+import { ServiceFrequencyService } from './service-frequency.service';
 
 vi.mock('../helpers/claim-number-generator.helper', () => ({
   generateClaimNumber: vi.fn().mockResolvedValue({ claimNumber: '2026000777' }),
@@ -30,13 +28,12 @@ describe('EventualityConsultationService', () => {
   let getMockRepo: (entity: { name?: string } | string) => MockRepo;
   let mockDataSource: Partial<DataSource>;
   let mockCoveragePeriodService: Partial<CoveragePeriodService>;
-  let mockSystemSettingsService: Partial<SystemSettingsService>;
   let mockDoctorScheduleService: Partial<DoctorScheduleService>;
   let mockServiceFrequencyService: Partial<ServiceFrequencyService>;
+  let mockFairnessService: Partial<ConsultationFairnessService>;
 
   beforeEach(() => {
     const repoMap = new Map<string, MockRepo>();
-
     getMockRepo = (entity: { name?: string } | string): MockRepo => {
       const key = typeof entity === 'string' ? entity : entity.name || 'Unknown';
       if (!repoMap.has(key)) {
@@ -73,11 +70,6 @@ describe('EventualityConsultationService', () => {
         remainingCoverage: 500,
       }),
       lockCoverageAmount: vi.fn().mockResolvedValue(undefined),
-      updateLockedCoverageAmount: vi.fn().mockResolvedValue(undefined),
-    };
-
-    mockSystemSettingsService = {
-      getNumeric: vi.fn().mockResolvedValue(2.0),
     };
 
     mockDoctorScheduleService = {
@@ -93,26 +85,36 @@ describe('EventualityConsultationService', () => {
       assertWithinFrequencyLimit: vi.fn().mockResolvedValue({ overrideNote: null }),
     };
 
+    mockFairnessService = {
+      getDefaultServicePriceFactor: vi.fn().mockResolvedValue(2.0),
+      acquireLockAndEvaluate: vi.fn().mockResolvedValue({
+        allowed: true,
+        nextOpeningDate: null,
+        priorityTier: PriorityTier.LOW,
+        bookingPool: BookingPool.GENERAL,
+        overrideApplied: false,
+        bookingChannel: BookingChannel.BACKOFFICE,
+        isMedicalFollowUp: false,
+      }),
+    };
+
     service = new EventualityConsultationService(
       mockDataSource as DataSource,
       mockCoveragePeriodService as CoveragePeriodService,
-      mockSystemSettingsService as SystemSettingsService,
       mockDoctorScheduleService as DoctorScheduleService,
       mockServiceFrequencyService as ServiceFrequencyService,
+      mockFairnessService as ConsultationFairnessService,
     );
   });
 
-  it('schedules a CONSULTATION eventuality in SCHEDULED status when slot and contract are valid', async () => {
-    const cpRepo = getMockRepo('ContractPerson');
-    cpRepo.findOne.mockResolvedValue({
+  it('schedules a CONSULTATION eventuality in SCHEDULED status with fairness metadata', async () => {
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
       id: 'cp-1',
       person: { id: 'person-1', name: 'Carlos Gómez' },
       contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
       plan: { profitFactor: 2.0 },
     });
-
-    const docRepo = getMockRepo('Doctor');
-    docRepo.findOne.mockResolvedValue({
+    getMockRepo('Doctor').findOne.mockResolvedValue({
       id: 'doc-1',
       firstName: 'María',
       lastName: 'Rojas',
@@ -133,21 +135,59 @@ describe('EventualityConsultationService', () => {
     expect(created.status).toBe(EventualityStatus.SCHEDULED);
     expect(created.claimNumber).toBe('2026000777');
     expect(created.doctorId).toBe('doc-1');
+    expect(created.bookingPool).toBe(BookingPool.GENERAL);
+    expect(created.priorityTier).toBe(PriorityTier.LOW);
+    expect(created.bookingChannel).toBe(BookingChannel.BACKOFFICE);
+    expect(mockFairnessService.acquireLockAndEvaluate).toHaveBeenCalled();
+  });
+
+  it('persists fairnessOverrideReason and WHATSAPP channel metadata when evaluated', async () => {
+    vi.mocked(mockFairnessService.acquireLockAndEvaluate!).mockResolvedValueOnce({
+      allowed: true,
+      nextOpeningDate: null,
+      priorityTier: PriorityTier.HIGH,
+      bookingPool: BookingPool.RESERVED,
+      overrideApplied: true,
+      bookingChannel: BookingChannel.WHATSAPP,
+      isMedicalFollowUp: false,
+    });
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
+      id: 'cp-1',
+      person: { id: 'person-1', name: 'Carlos Gómez' },
+      contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
+      plan: { profitFactor: 2.0 },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      firstName: 'María',
+      lastName: 'Rojas',
+      specialty: 'Cardiología',
+      isActive: true,
+    });
+
+    const created = await service.scheduleConsultation({
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+      scheduledAt: '2026-11-16T08:00:00-04:00',
+      bookingChannel: BookingChannel.WHATSAPP,
+      overrideFairness: true,
+      fairnessOverrideReason: 'Caso clínico priorizado por dirección',
+    });
+
+    expect(created.priorityTier).toBe(PriorityTier.HIGH);
+    expect(created.bookingPool).toBe(BookingPool.RESERVED);
+    expect(created.bookingChannel).toBe(BookingChannel.WHATSAPP);
+    expect(created.fairnessOverrideReason).toBe('Caso clínico priorizado por dirección');
   });
 
   it('throws InvalidDomainOperationException when doctor slot validation fails', async () => {
-    const cpRepo = getMockRepo('ContractPerson');
-    cpRepo.findOne.mockResolvedValue({
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
       id: 'cp-1',
       person: { id: 'person-1', name: 'Carlos Gómez' },
       contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
     });
-
-    const docRepo = getMockRepo('Doctor');
-    docRepo.findOne.mockResolvedValue({
-      id: 'doc-1',
-      isActive: true,
-    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({ id: 'doc-1', isActive: true });
 
     vi.mocked(mockDoctorScheduleService.validateSlotForDoctor!).mockResolvedValueOnce({
       valid: false,
@@ -164,42 +204,13 @@ describe('EventualityConsultationService', () => {
     ).rejects.toThrow(InvalidDomainOperationException);
   });
 
-  it('cancels a SCHEDULED consultation and releases locked coverage', async () => {
-    const evtRepo = getMockRepo('Eventuality');
-    evtRepo.findOne.mockResolvedValue({
-      id: 'evt-1',
-      type: EventualityType.CONSULTATION,
-      status: EventualityStatus.SCHEDULED,
-      coveragePeriodId: 'period-1',
-      reservedCoverageAmount: 40,
-      totalCoverageDeducted: 40,
-      notes: 'Consulta inicial',
-    });
-
-    const cancelled = await service.cancelConsultation('evt-1', {
-      reason: 'Paciente reprogramó viaje',
-    });
-
-    expect(cancelled.status).toBe(EventualityStatus.CANCELLED);
-    expect(cancelled.reservedCoverageAmount).toBe(0);
-    expect(mockCoveragePeriodService.updateLockedCoverageAmount).toHaveBeenCalledWith(
-      'period-1',
-      40,
-      0,
-      expect.anything(),
-    );
-  });
-
   it('throws InvalidDomainOperationException when doctor is a Medical Auditor', async () => {
-    const cpRepo = getMockRepo('ContractPerson');
-    cpRepo.findOne.mockResolvedValue({
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
       id: 'cp-1',
       person: { id: 'person-1', name: 'Carlos Gómez' },
       contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
     });
-
-    const docRepo = getMockRepo('Doctor');
-    docRepo.findOne.mockResolvedValue({
+    getMockRepo('Doctor').findOne.mockResolvedValue({
       id: 'doc-auditor',
       isActive: true,
       isMedicalAuditor: true,
@@ -216,15 +227,12 @@ describe('EventualityConsultationService', () => {
   });
 
   it('throws InvalidDomainOperationException when doctor canScheduleConsultations is false', async () => {
-    const cpRepo = getMockRepo('ContractPerson');
-    cpRepo.findOne.mockResolvedValue({
+    getMockRepo('ContractPerson').findOne.mockResolvedValue({
       id: 'cp-1',
       person: { id: 'person-1', name: 'Carlos Gómez' },
       contract: { id: 'c-1', code: 'SIR-01', status: ContractStatus.ACTIVE },
     });
-
-    const docRepo = getMockRepo('Doctor');
-    docRepo.findOne.mockResolvedValue({
+    getMockRepo('Doctor').findOne.mockResolvedValue({
       id: 'doc-no-sched',
       isActive: true,
       canScheduleConsultations: false,
@@ -238,21 +246,6 @@ describe('EventualityConsultationService', () => {
         scheduledAt: '2026-11-16T08:00:00-04:00',
       }),
     ).rejects.toThrow('El médico seleccionado no está habilitado para agendar citas programadas.');
-  });
-
-  it('throws InvalidDomainOperationException when a Medical Auditor user tries to cancel a consultation', async () => {
-    const userRepo = getMockRepo('User');
-    userRepo.findOne.mockResolvedValue({
-      id: 'user-auditor',
-      doctor: { isMedicalAuditor: true },
-      role: { permissions: [{ name: 'audit:medical' }] },
-    });
-
-    await expect(
-      service.cancelConsultation('evt-1', { reason: 'Cancelado por auditor' }, 'user-auditor'),
-    ).rejects.toThrow(
-      'El perfil de Médico Auditor es de solo lectura y no permite reprogramar ni cancelar citas.',
-    );
   });
 
   it('rejects scheduling when the medical service is EXCLUDED for the affiliate', async () => {
@@ -321,10 +314,7 @@ describe('EventualityConsultationService', () => {
       categoryId: 'cat-1',
       cost: 30,
     });
-    getMockRepo('PlanService').findOne.mockResolvedValue({
-      id: 'ps-1',
-      waitingPeriodDays: 60,
-    });
+    getMockRepo('PlanService').findOne.mockResolvedValue({ id: 'ps-1', waitingPeriodDays: 60 });
     getMockRepo('ContractPersonExclusion').find.mockResolvedValue([]);
 
     await expect(
@@ -391,10 +381,7 @@ describe('EventualityConsultationService', () => {
       cost: 25,
       salePrice: 50,
     });
-    getMockRepo('PlanService').findOne.mockResolvedValue({
-      id: 'ps-1',
-      waitingPeriodDays: 30,
-    });
+    getMockRepo('PlanService').findOne.mockResolvedValue({ id: 'ps-1', waitingPeriodDays: 30 });
     getMockRepo('ContractPersonExclusion').find.mockResolvedValue([]);
 
     const created = await service.scheduleConsultation({
@@ -408,24 +395,5 @@ describe('EventualityConsultationService', () => {
     expect(created.totalCost).toBe(25);
     expect(created.medicalServiceId).toBe('srv-cardio');
     expect(mockServiceFrequencyService.assertWithinFrequencyLimit).toHaveBeenCalled();
-  });
-
-  it('throws UnauthorizedDomainException when Medico Consultas tries to cancel another doctor consultation', async () => {
-    getMockRepo('Eventuality').findOne.mockResolvedValue({
-      id: 'evt-other',
-      type: EventualityType.CONSULTATION,
-      status: EventualityStatus.SCHEDULED,
-      doctorId: 'doc-2',
-    });
-    getMockRepo('User').findOne.mockResolvedValue({
-      id: 'user-doc-1',
-      doctorId: 'doc-1',
-      doctor: { isMedicalAuditor: false },
-      role: { permissions: [{ name: 'attend:consultations' }] },
-    });
-
-    await expect(
-      service.cancelConsultation('evt-other', { reason: 'Otro médico' }, 'user-doc-1'),
-    ).rejects.toThrow(UnauthorizedDomainException);
   });
 });

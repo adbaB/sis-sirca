@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { InvalidDomainOperationException } from '../../../common/exceptions/domain-exceptions';
 import { DataSource, QueryRunner } from 'typeorm';
 import { InvoiceGenerationService } from '../services/invoice-generation.service';
 import { Invoice, InvoiceStatus } from '../entities/invoice.entity';
@@ -161,6 +162,14 @@ describe('InvoiceGenerationService', () => {
 
       await expect(service.generateInvoiceForContract('contract-not-found')).rejects.toThrow(
         NotFoundException,
+      );
+    });
+
+    it('lanza InvalidDomainOperationException si el contrato es de personal interno SIRCA', async () => {
+      contractRepo.findOne.mockResolvedValue(makeContract({ isInternalStaff: true }));
+
+      await expect(service.generateInvoiceForContract('contract-1')).rejects.toThrow(
+        InvalidDomainOperationException,
       );
     });
 

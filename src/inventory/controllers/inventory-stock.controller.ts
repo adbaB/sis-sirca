@@ -1,18 +1,21 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser, RequirePermissions } from '../../auth/decorators';
 import type { JwtPayload } from '../../auth/guards/auth.guard';
+import { FindStaffDispensationsDto } from '../dto/find-staff-dispensations.dto';
 import { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
 import { QueryAvailableVariantsDto } from '../dto/query-inventory.dto';
 import { QueryInventoryMovementsDto } from '../dto/query-inventory-movements.dto';
 import { UpdateBatchStatusDto } from '../dto/update-batch-status.dto';
 import { InventoryStockQueryService } from '../services/inventory-stock-query.service';
 import { InventoryStockService } from '../services/inventory-stock.service';
+import { StaffDispensationService } from '../services/staff-dispensation.service';
 
 @Controller('inventory')
 export class InventoryStockController {
   constructor(
     private readonly stockService: InventoryStockService,
     private readonly stockQueryService: InventoryStockQueryService,
+    private readonly staffDispensationService: StaffDispensationService,
   ) {}
 
   @Get('batches')
@@ -47,6 +50,12 @@ export class InventoryStockController {
   @RequirePermissions('read:inventory', 'read:plans')
   findMovements(@Query() query: QueryInventoryMovementsDto) {
     return this.stockQueryService.findMovementsPaginated(query);
+  }
+
+  @Get('staff-dispensations')
+  @RequirePermissions('read:inventory')
+  findStaffDispensations(@Query() query: FindStaffDispensationsDto) {
+    return this.staffDispensationService.findPaginated(query);
   }
 
   @Get('variants/available')

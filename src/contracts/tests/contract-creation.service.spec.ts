@@ -36,6 +36,7 @@ describe('ContractCreationService', () => {
     retentionPercentage: 0,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     affiliationDate: new Date('2026-08-01'),
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
@@ -472,6 +473,105 @@ describe('ContractCreationService', () => {
       expect(createdContractPersons).toHaveLength(2);
       expect(createdContractPersons[0].affiliationDate).toBe(mockContract.affiliationDate);
       expect(createdContractPersons[1].affiliationDate).toBe('2026-08-15');
+    });
+
+    it('should force financial defaults to 0 and skip initial invoice for internal staff contracts', async () => {
+      const staffContract = {
+        ...mockContract,
+        id: 'contract-staff-1',
+        code: 'SIR-001-00099',
+        isInternalStaff: true,
+        advisorCommission: 0,
+        retentionPercentage: 0,
+        monthlyAmount: 0,
+      };
+      const createSpy = jest.fn().mockReturnValue(staffContract);
+      const mockCounter = { key: 'contract_code', value: 98 };
+
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Advisor) return { findOne: jest.fn().mockResolvedValue(mockAdvisor) };
+        if (entity === SystemCounter) {
+          return {
+            findOne: jest.fn().mockResolvedValue(mockCounter),
+            save: jest.fn().mockResolvedValue(mockCounter),
+          };
+        }
+        if (entity === Contract) {
+          return {
+            create: createSpy,
+            save: jest.fn().mockResolvedValue(staffContract),
+            findOne: jest.fn().mockResolvedValue(staffContract),
+          };
+        }
+        if (entity === Person) {
+          return {
+            findOne: jest.fn().mockResolvedValue(null),
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue({ id: 'p-staff', name: 'Ana SIRCA' }),
+          };
+        }
+        if (entity === ContractPerson) {
+          return {
+            find: jest.fn().mockResolvedValue([]),
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockImplementation(async (val) => ({ id: 'cp-staff', ...val })),
+          };
+        }
+        if (entity === AffiliationHistory) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue(true),
+          };
+        }
+        if (entity === HealthDeclaration) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue([]),
+          };
+        }
+        return {};
+      });
+
+      const res = await service.createFull({
+        affiliationDate: '2026-08-01',
+        advisorId: 'adv-1',
+        isInternalStaff: true,
+        advisorCommission: 50,
+        retentionPercentage: 10,
+        affiliates: [
+          {
+            typeIdentityCard: TypeIdentityCard.V,
+            identityCard: '12345678',
+            name: 'Ana SIRCA',
+            role: PersonRole.TITULAR,
+            isBillingOwner: true,
+          },
+          {
+            typeIdentityCard: TypeIdentityCard.V,
+            identityCard: '87654321',
+            name: 'Ana SIRCA',
+            role: PersonRole.AFILIADO,
+            planId: 'plan-1',
+            birthDate: '1992-03-10',
+            weight: 70,
+            height: 1.7,
+          },
+        ],
+      });
+
+      expect(res.isInternalStaff).toBe(true);
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isInternalStaff: true,
+          advisorCommission: 0,
+          retentionPercentage: 0,
+          monthlyAmount: 0,
+        }),
+      );
+      expect(invoiceService.generateInvoiceForContract).not.toHaveBeenCalled();
+      expect(contractPdfService.generateAndUploadContractPdf).toHaveBeenCalledWith(
+        staffContract.id,
+      );
     });
   });
 });

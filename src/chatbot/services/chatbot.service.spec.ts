@@ -5,6 +5,9 @@ import { AwsService } from '../../aws/aws.service';
 import { EmailService } from '../../email/email.service';
 import { ChatbotService } from './chatbot.service';
 import { EventualitiesService } from '../../eventualities/services/eventualities.service';
+import { EventualityConsultationService } from '../../eventualities/services/eventuality-consultation.service';
+import { BookingChannel } from '../../eventualities/enums/consultation-fairness.enum';
+import { ChatbotConsultationService } from './chatbot-consultation.service';
 import { OcrService } from '../../ocr/ocr.service';
 import { InvoiceService } from '../../billing/invoices/services/invoice.service';
 import { PersonsService } from '../../persons/services/persons.service';
@@ -65,6 +68,10 @@ describe('ChatbotService', () => {
     createQueryRunner: jest.fn().mockReturnValue(mockQueryRunner),
   };
 
+  const mockEventualityConsultationService = {
+    scheduleConsultation: jest.fn(),
+  };
+
   let mockRedisStore: Map<string, string>;
   let mockRedis: {
     get: jest.Mock;
@@ -100,6 +107,7 @@ describe('ChatbotService', () => {
               accessToken: 'token',
               phoneNumberId: 'phoneid',
               flowId: '123456789',
+              consultationFlowId: '987654321',
               appSecret: 'mockAppSecret',
               flowPrivateKey: 'mockFlowPrivateKey',
               flowPassphrase: 'mockPassphrase',
@@ -120,6 +128,11 @@ describe('ChatbotService', () => {
             rejectEmergency: jest.fn(),
           },
         },
+        {
+          provide: EventualityConsultationService,
+          useValue: mockEventualityConsultationService,
+        },
+        ChatbotConsultationService,
         MetaWhatsappService,
         { provide: ChatbotPaymentService, useValue: { processPaymentForInvoices: jest.fn() } },
         {
@@ -250,6 +263,12 @@ describe('ChatbotService', () => {
                 expect.objectContaining({ reply: expect.objectContaining({ id: 'info_planes' }) }),
                 expect.objectContaining({
                   reply: expect.objectContaining({ id: 'realizar_pago' }),
+                }),
+                expect.objectContaining({
+                  reply: expect.objectContaining({
+                    id: 'agendar_consulta',
+                    title: 'Agendar Consulta 🩺',
+                  }),
                 }),
               ]),
             }),
@@ -720,6 +739,82 @@ describe('ChatbotService', () => {
         expect.objectContaining({
           to: '584140001122',
           text: { body: expect.stringContaining('SOLICITUD RECHAZADA') },
+        }),
+        expect.any(Object),
+      );
+    });
+
+    it('should open consultation Meta Flow on agendar_consulta and persist consultation state', async () => {
+      await service.handleIncomingMessage(createMetaMessage('584141112233', 'hola'));
+      mockedAxios.post.mockResolvedValueOnce({ data: { messages: [{ id: 'cons-msg-1' }] } });
+
+      await service.handleIncomingMessage(
+        createButtonReplyMessage('584141112233', 'agendar_consulta'),
+      );
+
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'https://graph.facebook.com/v25.0/phoneid/messages',
+        expect.objectContaining({
+          to: '584141112233',
+          type: 'interactive',
+          interactive: expect.objectContaining({
+            type: 'flow',
+            action: expect.objectContaining({
+              parameters: expect.objectContaining({
+                flow_id: '987654321',
+                flow_action_payload: expect.objectContaining({
+                  screen: 'SCREEN_CONSULTATION_IDENTIFICATION',
+                }),
+              }),
+            }),
+          }),
+        }),
+        expect.any(Object),
+      );
+
+      const saved = JSON.parse(mockRedisStore.get('chatbot_state:584141112233')!);
+      expect(saved.step).toBe('AWAITING_CONSULTATION_FLOW_INTERACTION');
+      expect(saved.flow_type).toBe('CONSULTATION');
+      expect(saved.consultation_flow_message_id).toBe('cons-msg-1');
+    });
+
+    it('should route consultation nfm_reply to ChatbotConsultationService and send confirmation', async () => {
+      mockEventualityConsultationService.scheduleConsultation.mockResolvedValueOnce({
+        id: 'evt-wa-1',
+        claimNumber: '2026000950',
+        admissionDate: new Date('2026-12-03T14:00:00Z'),
+        clinicName: 'Consultorio SIRCA',
+        person: { name: 'María Gómez' },
+        doctor: { firstName: 'Luis', lastName: 'Pérez', specialty: 'Medicina Interna' },
+      });
+
+      await service.handleIncomingMessage(
+        createNfmReplyMessage(
+          '584149998877',
+          JSON.stringify({
+            flow_kind: 'consultation',
+            contract_person_id: 'cp-1',
+            person_id: 'p-1',
+            doctor_id: 'doc-1',
+            slot_iso: '2026-12-03T10:00:00-04:00',
+            notes: 'Chequeo general',
+          }),
+        ),
+      );
+
+      expect(mockEventualityConsultationService.scheduleConsultation).toHaveBeenCalledWith({
+        contractPersonId: 'cp-1',
+        personId: 'p-1',
+        doctorId: 'doc-1',
+        scheduledAt: '2026-12-03T10:00:00-04:00',
+        notes: 'Chequeo general',
+        bookingChannel: BookingChannel.WHATSAPP,
+      });
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'https://graph.facebook.com/v25.0/phoneid/messages',
+        expect.objectContaining({
+          to: '584149998877',
+          text: { body: expect.stringContaining('CONSULTA MÉDICA CONFIRMADA') },
         }),
         expect.any(Object),
       );

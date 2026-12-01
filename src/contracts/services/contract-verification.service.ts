@@ -166,6 +166,7 @@ export class ContractVerificationService {
         code: cp.contract.code,
         status: cp.contract.status,
         isSuspended: cp.contract.status === ContractStatus.SUSPENDED,
+        isInternalStaff: Boolean(cp.contract.isInternalStaff),
         isEligible,
         affiliationDate: cp.affiliationDate ?? cp.contract.affiliationDate,
         planName: cp.plan?.name ?? cp.person?.plan?.name ?? null,
@@ -254,6 +255,7 @@ export class ContractVerificationService {
           code: contract.code,
           status: contract.status,
           isSuspended: contract.status === ContractStatus.SUSPENDED,
+          isInternalStaff: Boolean(contract.isInternalStaff),
           affiliationDate: contract.affiliationDate,
           cutoffDay: contract.cutoffDay ?? DEFAULT_CUTOFF_DAY,
           isTitular: flags?.isTitular ?? false,
@@ -352,6 +354,7 @@ export class ContractVerificationService {
         code: contract.code,
         status: contract.status,
         isSuspended: contract.status === ContractStatus.SUSPENDED,
+        isInternalStaff: Boolean(contract.isInternalStaff),
         affiliationDate: contract.affiliationDate,
         cutoffDay: contract.cutoffDay ?? DEFAULT_CUTOFF_DAY,
         titular: titularPerson

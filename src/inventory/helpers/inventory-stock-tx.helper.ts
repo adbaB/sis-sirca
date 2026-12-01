@@ -1,10 +1,19 @@
 import { EntityManager, Repository } from 'typeorm';
 import { EntityNotFoundException, InvalidDomainOperationException } from '../../common/exceptions';
+import { RegisterStockExitDto } from '../dto/inventory-stock.dto';
 import { InventoryBatch, InventoryBatchStatus } from '../entities/inventory-batch.entity';
 import { InventoryMovement } from '../entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import { type FefoBatchAllocation, roundQuantity } from './inventory-domain.helper';
 import { buildExitMovementPayload, type DeductStockFefoParams } from './inventory-payload.helper';
+import {
+  requiresStaffDispensationMetadata,
+  validateStaffDispensationMetadata,
+} from './staff-dispensation.helper';
+import type {
+  ResolvedStaffDispensationTarget,
+  StaffDispensationService,
+} from '../services/staff-dispensation.service';
 
 export async function lockVariantOrThrow(
   em: EntityManager,
@@ -133,4 +142,33 @@ export async function incrementBatchForPositiveAdjustment(
     existing.status = InventoryBatchStatus.ACTIVE;
   }
   return batchRepo.save(existing);
+}
+
+export async function resolveAndValidateStaffExitTargetInTx(
+  em: EntityManager,
+  staffDispensationService: StaffDispensationService | undefined,
+  dto: RegisterStockExitDto,
+  userId?: string,
+): Promise<ResolvedStaffDispensationTarget | null> {
+  if (!staffDispensationService || (!dto.contractPersonId && !dto.eventualityId)) {
+    return null;
+  }
+  const target = await staffDispensationService.resolveTargetIfInternalStaff(em, {
+    contractPersonId: dto.contractPersonId,
+    eventualityId: dto.eventualityId,
+  });
+  const needsMetadata = requiresStaffDispensationMetadata({
+    isInternalStaffContract: true,
+    movementType: dto.movementType,
+  });
+  if (!target || !needsMetadata) {
+    return null;
+  }
+  validateStaffDispensationMetadata(dto.staffDispensation);
+  if (!userId) {
+    throw new InvalidDomainOperationException(
+      'Usuario autenticado requerido para registrar dispensación a personal interno.',
+    );
+  }
+  return target;
 }

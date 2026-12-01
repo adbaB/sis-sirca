@@ -22,6 +22,7 @@ import {
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
+import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { TreatmentApplicationMaterial } from '../entities/treatment-application-material.entity';
 import {
@@ -38,6 +39,10 @@ describe('NursingTreatmentExecutionService', () => {
   let mockInventoryStockService: Partial<InventoryStockService>;
   let mockCoveragePeriodService: Partial<CoveragePeriodService>;
   let mockSystemSettingsService: Partial<SystemSettingsService>;
+  let mockStaffDispensationService: {
+    resolveTargetIfInternalStaff: ReturnType<typeof vi.fn>;
+    recordDispensation: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     repos = new Map();
@@ -89,12 +94,17 @@ describe('NursingTreatmentExecutionService', () => {
     mockSystemSettingsService = {
       getNumeric: vi.fn().mockResolvedValue(2.0),
     };
+    mockStaffDispensationService = {
+      resolveTargetIfInternalStaff: vi.fn().mockResolvedValue(null),
+      recordDispensation: vi.fn().mockResolvedValue({ id: 'disp-1' }),
+    };
 
     service = new NursingTreatmentExecutionService(
       mockDataSource as DataSource,
       mockInventoryStockService as InventoryStockService,
       mockCoveragePeriodService as CoveragePeriodService,
       mockSystemSettingsService as SystemSettingsService,
+      mockStaffDispensationService as unknown as StaffDispensationService,
     );
   });
 
@@ -412,5 +422,113 @@ describe('NursingTreatmentExecutionService', () => {
     expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalledTimes(1);
     expect(mockQueryRunner.commitTransaction).not.toHaveBeenCalled();
     expect(mockCoveragePeriodService.updateLockedCoverageWithCap).not.toHaveBeenCalled();
+  });
+
+  it('executeOrder exige y registra staffDispensation cuando la eventualidad pertenece a personal interno SIRCA', async () => {
+    const authorizerUuid = '11111111-2222-4333-8444-555555555555';
+    const order = {
+      id: 'ord-staff',
+      orderNumber: 'ORD-TRT-2026-0099',
+      eventualityId: 'evt-staff',
+      status: TreatmentApplicationOrderStatus.PENDING,
+    } as TreatmentApplicationOrder;
+    const eventuality = {
+      id: 'evt-staff',
+      status: EventualityStatus.CLINIC_PROCESS,
+      coveragePeriodId: 'period-staff',
+      appliedFactor: 2.0,
+      totalCost: 0,
+      reservedCoverageAmount: 0,
+      totalCoverageDeducted: 0,
+    } as Eventuality;
+
+    repos.set(TreatmentApplicationOrder, {
+      findOne: vi.fn().mockResolvedValue(order),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(TreatmentApplicationOrderItem, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'oi-1',
+          orderId: 'ord-staff',
+          inventoryVariantId: 'var-1',
+          medicationName: 'Diclofenac',
+          quantityOrdered: 1,
+        },
+      ]),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(eventuality),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(InventoryProduct, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'prod-1',
+        name: 'Diclofenac',
+        isCoveredByPolicy: true,
+        isActive: true,
+      }),
+    });
+
+    mockStaffDispensationService.resolveTargetIfInternalStaff.mockResolvedValue({
+      contractId: 'c-staff',
+      contractPersonId: 'cp-staff',
+      eventualityId: 'evt-staff',
+    });
+
+    await expect(
+      service.executeOrder(
+        'ord-staff',
+        {
+          appliedItems: [{ orderItemId: 'oi-1', isApplied: true, quantityApplied: 1 }],
+          materials: [],
+        },
+        'nurse-1',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
+    expect(mockInventoryStockService.deductStockFefoWithinTransaction).not.toHaveBeenCalled();
+
+    vi.mocked(mockInventoryStockService.deductStockFefoWithinTransaction!).mockResolvedValue({
+      variant: {
+        id: 'var-1',
+        productId: 'prod-1',
+        sku: 'DIC-75',
+        salePrice: null,
+      } as InventoryProductVariant,
+      movements: [{ id: 'mov-staff-1', quantity: 1, unitCost: 2 } as InventoryMovement],
+      weightedUnitCost: 2,
+      totalCost: 2,
+    });
+
+    const staffMeta = {
+      clinicalReason: 'Lumbalgia aguda durante jornada',
+      staffDepartment: 'Operaciones',
+      staffRole: 'Analista',
+      authorizerUserId: authorizerUuid,
+    };
+
+    const res = await service.executeOrder(
+      'ord-staff',
+      {
+        appliedItems: [{ orderItemId: 'oi-1', isApplied: true, quantityApplied: 1 }],
+        materials: [],
+        staffDispensation: staffMeta,
+      },
+      'nurse-1',
+    );
+
+    expect(res.status).toBe(TreatmentApplicationOrderStatus.APPLIED);
+    expect(mockStaffDispensationService.recordDispensation).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        contractId: 'c-staff',
+        contractPersonId: 'cp-staff',
+        eventualityId: 'evt-staff',
+        inventoryMovementId: 'mov-staff-1',
+        metadata: staffMeta,
+        createdByUserId: 'nurse-1',
+      }),
+    );
   });
 });

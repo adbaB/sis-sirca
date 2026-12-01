@@ -33,6 +33,7 @@ export interface BeneficiaryContractItem {
   code: string;
   status: ContractStatus;
   isSuspended: boolean;
+  isInternalStaff?: boolean;
   isEligible: boolean;
   affiliationDate: Date;
   planName: string | null;
@@ -49,6 +50,7 @@ export interface OwnerContractItem {
   code: string;
   status: ContractStatus;
   isSuspended: boolean;
+  isInternalStaff?: boolean;
   affiliationDate: Date;
   cutoffDay: number;
   isTitular: boolean;
@@ -93,6 +95,7 @@ export interface ContractVerificationResult {
     code: string;
     status: ContractStatus;
     isSuspended: boolean;
+    isInternalStaff?: boolean;
     affiliationDate: Date;
     cutoffDay: number;
     titular: {

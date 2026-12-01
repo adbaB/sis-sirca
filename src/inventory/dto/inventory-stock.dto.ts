@@ -10,9 +10,11 @@ import {
   IsUUID,
   MaxLength,
   Min,
+  ValidateNested,
 } from 'class-validator';
 import { InventoryMovementType } from '../entities/inventory-movement.entity';
 import { trimString } from './inventory-dto-transforms';
+import { StaffDispensationMetadataDto } from './staff-dispensation-metadata.dto';
 
 export class RegisterBatchEntryDto {
   @IsUUID('4', { message: 'El ID de variante debe ser un UUID válido.' })
@@ -103,6 +105,18 @@ export class RegisterStockExitDto {
   @IsOptional()
   @IsUUID('4')
   readonly eventualityId?: string;
+
+  /** Afiliado receptor de la salida directa cuando aplica validación de personal interno SIRCA. */
+  @IsOptional()
+  @IsUUID()
+  readonly contractPersonId?: string;
+
+  /** Metadatos obligatorios cuando el receptor pertenece a un contrato de personal interno SIRCA. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StaffDispensationMetadataDto)
+  readonly staffDispensation?: StaffDispensationMetadataDto;
+
   @Transform(({ value }) => trimString(value))
   @IsString()
   @IsNotEmpty({ message: 'El motivo o nota del egreso es obligatorio.' })

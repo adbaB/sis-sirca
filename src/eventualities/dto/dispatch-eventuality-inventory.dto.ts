@@ -11,6 +11,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { StaffDispensationMetadataDto } from '../../inventory/dto/staff-dispensation-metadata.dto';
 
 const trimString = (value: unknown): unknown => (typeof value === 'string' ? value.trim() : value);
 
@@ -54,6 +55,12 @@ export class DispatchEventualityInventoryDto {
   @ValidateNested({ each: true })
   @Type(() => DispatchEventualityInventoryItemDto)
   readonly items: DispatchEventualityInventoryItemDto[];
+
+  /** Metadatos obligatorios cuando la eventualidad pertenece a personal interno SIRCA. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StaffDispensationMetadataDto)
+  readonly staffDispensation?: StaffDispensationMetadataDto;
 }
 
 /**

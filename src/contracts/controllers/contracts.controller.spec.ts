@@ -42,6 +42,7 @@ describe('ContractsController', () => {
     inactivationReason: null,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     cutoffDay: 5,
   };
 

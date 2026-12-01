@@ -1,5 +1,8 @@
 import { EntityManager } from 'typeorm';
-import { EntityNotFoundException } from '../../common/exceptions/domain-exceptions';
+import {
+  EntityNotFoundException,
+  InvalidDomainOperationException,
+} from '../../common/exceptions/domain-exceptions';
 import {
   InventoryBatch,
   InventoryBatchStatus,
@@ -14,7 +17,12 @@ import {
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { roundMoney, roundQuantity } from '../../inventory/helpers/inventory-domain.helper';
+import {
+  type StaffDispensationMetadataInput,
+  validateStaffDispensationMetadata,
+} from '../../inventory/helpers/staff-dispensation.helper';
 import type { DeductStockFefoResult } from '../../inventory/services/inventory-stock.service';
+import type { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import {
   ConsumptionCategory,
   EventualityExtractionDetail,
@@ -204,4 +212,29 @@ export async function applyReturnInventoryUpdatesInTx(
   const updatedDetail = await em.getRepository(EventualityExtractionDetail).save(detail);
 
   return { updatedDetail, returnMovement, plan };
+}
+
+/**
+ * Valida si la eventualidad pertenece a un contrato de personal interno SIRCA
+ * y exige metadatos + usuario autenticado antes de descontar inventario.
+ */
+export async function resolveAndValidateStaffDispatchTargetInTx(
+  em: EntityManager,
+  staffDispensationService: StaffDispensationService | undefined,
+  eventualityId: string,
+  metadata: StaffDispensationMetadataInput | undefined,
+  userId?: string,
+) {
+  if (!staffDispensationService) return null;
+  const staffTarget = await staffDispensationService.resolveTargetIfInternalStaff(em, {
+    eventualityId,
+  });
+  if (!staffTarget) return null;
+  validateStaffDispensationMetadata(metadata);
+  if (!userId) {
+    throw new InvalidDomainOperationException(
+      'Se requiere usuario autenticado para registrar dispensación al personal interno SIRCA.',
+    );
+  }
+  return staffTarget;
 }

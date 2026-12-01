@@ -18,18 +18,18 @@ export class AuthController {
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) response: Response) {
-    const { accessToken, user } = await this.authService.login(dto);
+    const { accessToken, sessionMaxAgeSeconds, user } = await this.authService.login(dto);
 
     // Enviar JWT como cookie HttpOnly, Secure, SameSite=Strict
     response.cookie('access_token', accessToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'strict',
-      maxAge: 8 * 60 * 60 * 1000, // 8 horas
+      maxAge: sessionMaxAgeSeconds * 1000,
       path: '/',
     });
 
-    return { user };
+    return { user, sessionMaxAgeSeconds };
   }
 
   /**

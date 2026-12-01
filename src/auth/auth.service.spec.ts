@@ -1,5 +1,6 @@
 import { UnauthorizedException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import * as bcrypt from 'bcrypt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthService } from './auth.service';
 import { EntityNotFoundException } from '../common/exceptions/domain-exceptions';
@@ -86,6 +87,68 @@ describe('AuthService', () => {
 
     it('throws UnauthorizedException when userId is missing', async () => {
       await expect(service.getAuthenticatedProfile('')).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('login', () => {
+    it('signs JWT with 7d expiresIn when permissions are exclusively read:queue-display', async () => {
+      const passwordHash = await bcrypt.hash('TvKiosk123!', 4);
+      usersService.findByEmail.mockResolvedValue({
+        id: 'user-tv',
+        email: 'tv@sirca.com',
+        password: passwordHash,
+        isActive: true,
+        roleId: 'role-tv',
+        advisorId: null,
+        doctorId: null,
+        role: {
+          id: 'role-tv',
+          name: 'Pantalla Sala de Espera',
+          permissions: [{ name: 'read:queue-display' }],
+        },
+      });
+
+      const result = await service.login({ email: 'tv@sirca.com', password: 'TvKiosk123!' });
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith(
+        {
+          userId: 'user-tv',
+          roleId: 'role-tv',
+          advisorId: null,
+          doctorId: null,
+        },
+        { expiresIn: '7d' },
+      );
+      expect(result.sessionMaxAgeSeconds).toBe(7 * 24 * 60 * 60);
+      expect(result.user.permissions).toEqual(['read:queue-display']);
+    });
+
+    it('keeps default 8h JWT signing when user has multiple permissions including read:queue-display', async () => {
+      const passwordHash = await bcrypt.hash('Operator123!', 4);
+      usersService.findByEmail.mockResolvedValue({
+        id: 'user-op',
+        email: 'op@sirca.com',
+        password: passwordHash,
+        isActive: true,
+        roleId: 'role-op',
+        advisorId: null,
+        doctorId: null,
+        role: {
+          id: 'role-op',
+          name: 'Operador',
+          permissions: [{ name: 'read:queue-display' }, { name: 'read:eventualities' }],
+        },
+      });
+
+      const result = await service.login({ email: 'op@sirca.com', password: 'Operator123!' });
+
+      expect(jwtService.signAsync).toHaveBeenCalledWith({
+        userId: 'user-op',
+        roleId: 'role-op',
+        advisorId: null,
+        doctorId: null,
+      });
+      expect(result.sessionMaxAgeSeconds).toBe(8 * 60 * 60);
     });
   });
 });

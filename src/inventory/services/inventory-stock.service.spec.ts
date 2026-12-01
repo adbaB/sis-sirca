@@ -3,6 +3,7 @@ import { InvalidDomainOperationException } from '../../common/exceptions';
 import { InventoryBatchStatus } from '../entities/inventory-batch.entity';
 import { InventoryMovementType } from '../entities/inventory-movement.entity';
 import { InventoryStockService } from './inventory-stock.service';
+import { StaffDispensationService } from './staff-dispensation.service';
 
 describe('InventoryStockService', () => {
   let service: InventoryStockService;
@@ -10,6 +11,10 @@ describe('InventoryStockService', () => {
   let variantRepo: { find: ReturnType<typeof vi.fn> };
   let batchRepo: { find: ReturnType<typeof vi.fn> };
   let movementRepo: { find: ReturnType<typeof vi.fn> };
+  let mockStaffDispensationService: {
+    resolveTargetIfInternalStaff: ReturnType<typeof vi.fn>;
+    recordDispensation: ReturnType<typeof vi.fn>;
+  };
 
   beforeEach(() => {
     mockEm = { getRepository: vi.fn() };
@@ -36,12 +41,17 @@ describe('InventoryStockService', () => {
     variantRepo = { find: vi.fn() };
     batchRepo = { find: vi.fn() };
     movementRepo = { find: vi.fn() };
+    mockStaffDispensationService = {
+      resolveTargetIfInternalStaff: vi.fn().mockResolvedValue(null),
+      recordDispensation: vi.fn().mockResolvedValue({ id: 'disp-1' }),
+    };
 
     service = new InventoryStockService(
       mockDataSource as unknown as ConstructorParameters<typeof InventoryStockService>[0],
       variantRepo as unknown as ConstructorParameters<typeof InventoryStockService>[1],
       batchRepo as unknown as ConstructorParameters<typeof InventoryStockService>[2],
       movementRepo as unknown as ConstructorParameters<typeof InventoryStockService>[3],
+      mockStaffDispensationService as unknown as StaffDispensationService,
     );
   });
 
@@ -433,5 +443,81 @@ describe('InventoryStockService', () => {
     expect(expiredMovements[0].batchId).toBe('b-expired');
     expect(expiredBatch.availableQuantity).toBe(2);
     expect(variant.currentStock).toBe(7);
+  });
+
+  it('debe exigir y registrar staffDispensation al egresar EXIT_DISPENSATION para personal interno SIRCA', async () => {
+    const authorizerUuid = '11111111-2222-4333-8444-555555555555';
+    mockStaffDispensationService.resolveTargetIfInternalStaff.mockResolvedValue({
+      contractId: 'c-staff',
+      contractPersonId: 'cp-staff',
+      eventualityId: null,
+    });
+
+    await expect(
+      service.registerStockExit(
+        {
+          variantId: 'var-1',
+          movementType: InventoryMovementType.EXIT_DISPENSATION,
+          quantity: 1,
+          contractPersonId: 'cp-staff',
+          reasonOrNotes: 'Entrega directa personal',
+        },
+        'user-op',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
+
+    const variant = { id: 'var-1', sku: 'ACET-500', currentStock: 5 };
+    const batch = {
+      id: 'b-1',
+      variantId: 'var-1',
+      batchNumber: 'L-1',
+      availableQuantity: 5,
+      unitCost: 1.0,
+      expirationDate: '2029-12-31',
+      status: InventoryBatchStatus.ACTIVE,
+      createdAt: new Date('2026-01-01T00:00:00Z'),
+    };
+    const variantTxRepo = {
+      findOne: vi.fn().mockResolvedValue(variant),
+      save: vi.fn(async (v) => v),
+    };
+    const batchTxRepo = { find: vi.fn().mockResolvedValue([batch]), save: vi.fn(async (b) => b) };
+    const movementTxRepo = {
+      create: vi.fn((m) => ({ id: 'mov-staff-1', ...m })),
+      save: vi.fn(async (m) => m),
+    };
+    mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryProductVariant') return variantTxRepo;
+      if (entity.name === 'InventoryBatch') return batchTxRepo;
+      return movementTxRepo;
+    });
+
+    const movements = await service.registerStockExit(
+      {
+        variantId: 'var-1',
+        movementType: InventoryMovementType.EXIT_DISPENSATION,
+        quantity: 1,
+        contractPersonId: 'cp-staff',
+        reasonOrNotes: 'Entrega directa personal',
+        staffDispensation: {
+          clinicalReason: 'Cefalea en turno operativo',
+          staffDepartment: 'Operaciones',
+          staffRole: 'Analista',
+          authorizerUserId: authorizerUuid,
+        },
+      },
+      'user-op',
+    );
+
+    expect(movements).toHaveLength(1);
+    expect(mockStaffDispensationService.recordDispensation).toHaveBeenCalledWith(
+      mockEm,
+      expect.objectContaining({
+        contractId: 'c-staff',
+        contractPersonId: 'cp-staff',
+        inventoryMovementId: 'mov-staff-1',
+        createdByUserId: 'user-op',
+      }),
+    );
   });
 });

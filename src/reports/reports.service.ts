@@ -57,6 +57,7 @@ export class ReportsService {
         billingMonth,
         contract: {
           status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+          isInternalStaff: false,
         },
       },
       relations: [

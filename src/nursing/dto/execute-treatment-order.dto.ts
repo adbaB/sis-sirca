@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { trimOptionalString } from '../../inventory/dto/inventory-dto-transforms';
+import { StaffDispensationMetadataDto } from '../../inventory/dto/staff-dispensation-metadata.dto';
 
 /**
  * Signos vitales registrados por enfermería durante la aplicación del tratamiento.
@@ -115,4 +116,10 @@ export class ExecuteTreatmentOrderDto {
   @IsString()
   @MaxLength(2000)
   readonly nursingNotes?: string;
+
+  /** Metadatos obligatorios cuando la eventualidad pertenece a personal interno SIRCA. */
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StaffDispensationMetadataDto)
+  readonly staffDispensation?: StaffDispensationMetadataDto;
 }

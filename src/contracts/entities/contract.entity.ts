@@ -32,6 +32,9 @@ import { DEFAULT_CUTOFF_DAY } from '../constants/contract.constants';
 @Index('IDX_contracts_status_reactivation_eligible_at', ['status', 'reactivationEligibleAt'], {
   where: `"status" = 'SUSPENDED'`,
 })
+@Index('IDX_contracts_is_internal_staff', ['id'], {
+  where: `"is_internal_staff" = true AND "deleted_at" IS NULL`,
+})
 @Check('CHK_contracts_cutoff_day', '"cutoff_day" >= 1 AND "cutoff_day" <= 31')
 export class Contract {
   @PrimaryGeneratedColumn('uuid')
@@ -70,6 +73,13 @@ export class Contract {
     name: 'exclude_from_next_billing',
   })
   excludeFromNextBilling: boolean;
+
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'is_internal_staff',
+  })
+  isInternalStaff: boolean;
 
   @Column({ type: 'date', name: 'affiliation_date', transformer: dateColumnTransformer })
   affiliationDate: Date;

@@ -563,6 +563,20 @@ describe('ContractAffiliationService', () => {
         monthlyAmount: 50,
       });
     });
+
+    it('should keep monthlyAmount at 0 when contract is internal staff', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        id: 'contract-staff',
+        isInternalStaff: true,
+      } as Contract);
+
+      await service.recalculateMonthlyAmount('contract-staff');
+
+      expect(contractsRepository.update).toHaveBeenCalledWith('contract-staff', {
+        monthlyAmount: 0,
+      });
+      expect(contractPersonsRepository.find).not.toHaveBeenCalled();
+    });
   });
 
   describe('updateBeneficiary', () => {
@@ -824,6 +838,69 @@ describe('ContractAffiliationService', () => {
         dto.healthDeclarations,
         mockManager,
       );
+    });
+  });
+
+  describe('internal staff billing exemption', () => {
+    it('should skip inclusion invoice line when adding AFILIADO to an internal staff contract', async () => {
+      const internalContract = {
+        id: 'contract-staff',
+        code: 'SIR-STAFF-1',
+        status: ContractStatus.ACTIVE,
+        isInternalStaff: true,
+      };
+      const mockContractRepo = {
+        findOne: jest.fn().mockResolvedValue(internalContract),
+        update: jest.fn().mockResolvedValue(true),
+      };
+      const mockCpRepo = {
+        findOne: jest.fn().mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation((val) => ({ id: 'cp-staff', ...val })),
+        save: jest.fn().mockImplementation(async (val) => val),
+      };
+      const mockHistoryRepo = {
+        create: jest.fn().mockImplementation((val) => val),
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Contract) return mockContractRepo;
+        if (entity === ContractPerson) return mockCpRepo;
+        if (entity === AffiliationHistory) return mockHistoryRepo;
+        if (entity === HealthDeclaration) return { create: jest.fn(), save: jest.fn() };
+        if (entity === ContractPersonExclusion) return { create: jest.fn(), save: jest.fn() };
+        return {};
+      });
+
+      plansService.findOne.mockResolvedValue({
+        id: 'plan-1',
+        name: 'Plan Interno',
+        amount: 40,
+      } as Plan);
+      personsService.findByIdentityCard.mockResolvedValue(null);
+      personsService.create.mockResolvedValue({
+        id: 'p-staff',
+        name: 'Colaborador SIRCA',
+        identityCard: '11223344',
+        typeIdentityCard: TypeIdentityCard.V,
+      } as Person);
+
+      await service.addBeneficiary('contract-staff', {
+        name: 'Colaborador SIRCA',
+        typeIdentityCard: TypeIdentityCard.V,
+        identityCard: '11223344',
+        role: PersonRole.AFILIADO,
+        planId: 'plan-1',
+        isBillingOwner: false,
+        contractId: 'contract-staff',
+      });
+
+      expect(mockHistoryRepo.save).toHaveBeenCalled();
+      expect(invoiceService.addAffiliateInclusionLineToActiveInvoice).not.toHaveBeenCalled();
+      expect(mockContractRepo.update).toHaveBeenCalledWith('contract-staff', {
+        monthlyAmount: 0,
+      });
     });
   });
 });

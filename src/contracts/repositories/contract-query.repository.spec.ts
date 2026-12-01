@@ -72,4 +72,20 @@ describe('ContractQueryRepository', () => {
     expect(qbMock.addOrderBy).toHaveBeenCalledWith('contract.affiliationDate', 'ASC');
     expect(result.counts).toEqual({ expiringSoon: 3, pendingRenewal: 7 });
   });
+
+  it('findContractsForPipeline excludes internal staff contracts', async () => {
+    const qbMock = {
+      leftJoinAndSelect: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([]),
+    } as unknown as SelectQueryBuilder<Contract>;
+    const repoMock = {
+      createQueryBuilder: vi.fn().mockReturnValue(qbMock),
+    } as unknown as Repository<Contract>;
+    const repository = new ContractQueryRepository(repoMock);
+
+    await repository.findContractsForPipeline(undefined, '2026-11');
+
+    expect(qbMock.andWhere).toHaveBeenCalledWith('contract.is_internal_staff = false');
+  });
 });

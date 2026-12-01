@@ -9,6 +9,7 @@ import { Contract, ContractStatus } from '../entities/contract.entity';
 import { DEFAULT_CUTOFF_DAY } from '../constants/contract.constants';
 import { Invoice, InvoiceStatus } from '../../billing/invoices/entities/invoice.entity';
 import { CARACAS_ZONE, formatDateES, getCaracasNow } from '../../common/utils/date.util';
+import { isBillingExemptContract } from '../helpers/staff-contract.helper';
 import { evaluateOverdueInvoices } from '../policies/contract-debt-evaluator.policy';
 
 export interface SuspendedContractInfo {
@@ -55,6 +56,7 @@ export class ContractSuspensionCron {
       const contracts = await this.contractRepository.find({
         where: {
           status: ContractStatus.ACTIVE,
+          isInternalStaff: false,
           ...(lastId ? { id: MoreThan(lastId) } : {}),
         },
         relations: ['contractPersons', 'contractPersons.person'],
@@ -104,6 +106,11 @@ export class ContractSuspensionCron {
           return null;
         }
         lockedContract = found;
+      }
+
+      if (isBillingExemptContract(contract) || isBillingExemptContract(lockedContract)) {
+        await queryRunner.rollbackTransaction();
+        return null;
       }
 
       const daysInCurrentMonth = now.daysInMonth ?? 28;

@@ -36,6 +36,7 @@ export class ContractQueryRepository {
 
     if (query.stage) {
       qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED')");
+      qb.andWhere('contract.is_internal_staff = false');
     } else if (query.status) {
       qb.andWhere('contract.status = :status', { status: query.status });
     }
@@ -61,6 +62,7 @@ export class ContractQueryRepository {
     );
 
     qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED')");
+    qb.andWhere('contract.is_internal_staff = false');
 
     if (advisorId) {
       qb.andWhere('contract.advisor_id = :advisorId', { advisorId });

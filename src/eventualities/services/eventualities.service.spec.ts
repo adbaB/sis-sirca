@@ -35,6 +35,7 @@ import { EventualityFinalizationService } from './eventuality-finalization.servi
 import { EventualityStudyService } from './eventuality-study.service';
 import { EventualityClinicalAttentionService } from './eventuality-clinical-attention.service';
 import { ServiceFrequencyService } from './service-frequency.service';
+import { EventualityQueueService } from './eventuality-queue.service';
 import { EventualitiesService } from './eventualities.service';
 
 describe('EventualitiesService - Emergencias', () => {
@@ -49,6 +50,7 @@ describe('EventualitiesService - Emergencias', () => {
   let finalizationService: jest.Mocked<EventualityFinalizationService>;
   let studyService: jest.Mocked<EventualityStudyService>;
   let clinicalAttentionService: jest.Mocked<EventualityClinicalAttentionService>;
+  let queueService: jest.Mocked<EventualityQueueService>;
 
   const mockPerson = {
     id: 'person-1',
@@ -384,6 +386,14 @@ describe('EventualitiesService - Emergencias', () => {
             assertWithinFrequencyLimit: jest.fn().mockResolvedValue({ overrideNote: null }),
           },
         },
+        {
+          provide: EventualityQueueService,
+          useValue: {
+            assignDailyQueueNumber: jest.fn().mockResolvedValue('A-001'),
+            claimPatient: jest.fn(),
+            emitQueueUpdated: jest.fn(),
+          },
+        },
       ],
     }).compile();
 
@@ -398,6 +408,7 @@ describe('EventualitiesService - Emergencias', () => {
     finalizationService = module.get(EventualityFinalizationService);
     studyService = module.get(EventualityStudyService);
     clinicalAttentionService = module.get(EventualityClinicalAttentionService);
+    queueService = module.get(EventualityQueueService);
   });
 
   describe('createEmergency', () => {
@@ -1156,6 +1167,36 @@ describe('EventualitiesService - Emergencias', () => {
         type: EventualityType.STUDY,
       });
       expect(studyService.createFromRequests).toHaveBeenCalled();
+    });
+
+    it('createAps assigns daily queue number and emits queue update', async () => {
+      setupEligibilityTx({
+        medicalService: { id: 'srv-1', name: 'Consulta APS', categoryId: 'cat-1', cost: 20 },
+        planService: { id: 'ps-1', waitingPeriodDays: 0 },
+      });
+
+      const created = await service.createAps({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        medicalServiceId: 'srv-1',
+      });
+
+      expect(created.status).toBe(EventualityStatus.DOCTOR_QUEUE);
+      expect(created.queueNumber).toBe('A-001');
+      expect(queueService.assignDailyQueueNumber).toHaveBeenCalled();
+      expect(queueService.emitQueueUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'ENQUEUED', queueNumber: 'A-001' }),
+      );
+    });
+
+    it('claimPatient delegates to EventualityQueueService', async () => {
+      const claimed = { id: 'ev-aps-1', doctorId: 'doc-1' } as Eventuality;
+      queueService.claimPatient.mockResolvedValueOnce(claimed);
+
+      const res = await service.claimPatient('ev-aps-1', 'user-doc-1');
+
+      expect(res).toBe(claimed);
+      expect(queueService.claimPatient).toHaveBeenCalledWith('ev-aps-1', 'user-doc-1');
     });
   });
 });

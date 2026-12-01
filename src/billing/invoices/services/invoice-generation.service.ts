@@ -4,6 +4,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { Contract, ContractStatus } from '../../../contracts/entities/contract.entity';
 import { DEFAULT_CUTOFF_DAY } from '../../../contracts/constants/contract.constants';
+import { isBillingExemptContract } from '../../../contracts/helpers/staff-contract.helper';
+import { InvalidDomainOperationException } from '../../../common/exceptions/domain-exceptions';
 import { PersonStatus } from '../../../persons/entities/person.entity';
 import { Invoice, InvoiceStatus } from '../entities/invoice.entity';
 import { InvoiceLine } from '../entities/invoice-line.entity';
@@ -76,6 +78,12 @@ export class InvoiceGenerationService {
 
     if (!preContract) {
       throw new NotFoundException(`Contrato con ID ${contractId} no encontrado`);
+    }
+
+    if (isBillingExemptContract(preContract)) {
+      throw new InvalidDomainOperationException(
+        'Los contratos de personal interno SIRCA están exentos de facturación.',
+      );
     }
 
     if (

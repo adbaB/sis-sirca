@@ -213,21 +213,39 @@ describe('ContractInactivationCronService', () => {
       // First call has no cursor
       expect(mockContractRepository.find.mock.calls[0][0].where).toEqual({
         status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+        isInternalStaff: false,
       });
 
       // Second call uses id: MoreThan('c-1')
       expect(mockContractRepository.find.mock.calls[1][0].where).toEqual({
         status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+        isInternalStaff: false,
         id: expect.anything(),
       });
 
       // Third call uses id: MoreThan('c-2')
       expect(mockContractRepository.find.mock.calls[2][0].where).toEqual({
         status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+        isInternalStaff: false,
         id: expect.anything(),
       });
 
       expect(mockContractsService.inactivate).toHaveBeenCalledTimes(2);
+    });
+
+    it('should skip internal staff contracts even if returned by query', async () => {
+      const staffContract = {
+        ...createMockContract('c-staff', 'SIR-STAFF-001', 'Personal SIRCA'),
+        isInternalStaff: true,
+      } as Contract;
+
+      mockContractRepository.find.mockResolvedValueOnce([staffContract]).mockResolvedValueOnce([]);
+
+      await service.processContractInactivations();
+
+      expect(mockContractsService.inactivate).not.toHaveBeenCalled();
+      expect(mockQueryRunner.manager.count).not.toHaveBeenCalled();
+      expect(mockEmailService.sendHtmlEmail).not.toHaveBeenCalled();
     });
   });
 });
