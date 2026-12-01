@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Reporte Consolidado de Inventario</title>
+  <style>
+    :root {
+      --primary: #1d9e11;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --bg-alt: #f8fafc;
+      --green-bg: #dcfce7;
+      --green-text: #166534;
+      --red-bg: #fee2e2;
+      --red-text: #991b1b;
+      --amber-bg: #fef3c7;
+      --amber-text: #92400e;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--text); margin: 0; padding: 0; font-size: 9.5px; }
+    .page-container { width: 100%; padding: 16px 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid var(--primary); padding-bottom: 10px; margin-bottom: 12px; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .header-logo { height: 40px; width: auto; object-fit: contain; }
+    .header h1 { color: var(--primary); margin: 0; font-size: 16px; font-weight: 700; }
+    .header-subtitle { color: var(--muted); font-size: 10px; margin: 2px 0 0 0; }
+    .header-right { text-align: right; font-size: 9px; color: var(--muted); }
+    .header-right p { margin: 2px 0; }
+    .filter-chip { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px; margin-bottom: 12px; font-size: 9px; color: #334155; }
+    .kpi-grid { display: flex; gap: 10px; margin-bottom: 14px; }
+    .kpi-card { flex: 1; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: #ffffff; }
+    .kpi-card.green { background: var(--green-bg); border-color: #bbf7d0; }
+    .kpi-card.alert { background: var(--red-bg); border-color: #fecaca; }
+    .kpi-label { font-size: 8px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    .kpi-value { font-size: 14px; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .kpi-card.green .kpi-label, .kpi-card.green .kpi-value { color: var(--green-text); }
+    .kpi-card.alert .kpi-label, .kpi-card.alert .kpi-value { color: var(--red-text); }
+    .section-title { background: var(--primary); color: #ffffff; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 4px 4px 0 0; display: flex; justify-content: space-between; margin-top: 12px; }
+    .section-title.danger { background: #b91c1c; }
+    .report-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; border: 1px solid var(--border); }
+    .report-table th, .report-table td { padding: 4px 6px; border: 1px solid var(--border); font-size: 8.2px; }
+    .report-table th { background: #f1f5f9; color: #334155; font-weight: 700; text-align: center; }
+    .report-table tbody tr:nth-child(even) td { background: var(--bg-alt); }
+    .text-right { text-align: right !important; }
+    .text-center { text-align: center !important; }
+    .pill { display: inline-block; padding: 1px 6px; border-radius: 8px; font-size: 7.5px; font-weight: 700; }
+    .pill-danger { background: var(--red-bg); color: var(--red-text); }
+    .pill-warn { background: var(--amber-bg); color: var(--amber-text); }
+    .pill-ok { background: var(--green-bg); color: var(--green-text); }
+    .total-row td { background: #e8f5e9 !important; font-weight: 700; border-top: 2px solid var(--primary); }
+    .empty-msg { text-align: center; padding: 12px; color: var(--muted); font-style: italic; }
+    .footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; justify-content: space-between; font-size: 8.5px; color: var(--muted); margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="header">
+      <div class="header-left">
+        {{#if logo}}<img src="{{ logo }}" alt="Logo SIRCA" class="header-logo">{{/if}}
+        <div>
+          <h1>SIRCA - Control de Inventario Médico</h1>
+          <p class="header-subtitle">Reporte Consolidado: Stock Actual, Alertas y Kardex de Movimientos</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <p><strong>Kardex:</strong> {{ startDateFormatted }} al {{ endDateFormatted }}</p>
+        <p><strong>Generado:</strong> {{ generatedAt }}</p>
+      </div>
+    </div>
+
+    <div class="filter-chip"><strong>Filtros aplicados:</strong> {{ filtersSummary }}</div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Variantes Activas</div>
+        <div class="kpi-value">{{ kpis.totalVariants }}</div>
+      </div>
+      <div class="kpi-card green">
+        <div class="kpi-label">Valor Total Stock (USD)</div>
+        <div class="kpi-value">${{ kpis.totalValuationFmt }}</div>
+      </div>
+      <div class="kpi-card alert">
+        <div class="kpi-label">Stock Bajo / Agotado</div>
+        <div class="kpi-value">{{ kpis.stockAlertsCount }}</div>
+      </div>
+      <div class="kpi-card alert">
+        <div class="kpi-label">Lotes en Alerta</div>
+        <div class="kpi-value">{{ kpis.batchAlertsCount }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Movimientos Kardex</div>
+        <div class="kpi-value">{{ kpis.totalMovements }}</div>
+      </div>
+    </div>
+
+    <div class="section-title danger">
+      <span>1. Resumen de Alertas Prioritarias (Stock Mínimo y Vencimientos)</span>
+      <span>{{ totalAlertsCount }} alerta(s)</span>
+    </div>
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Producto</th>
+          <th>Categoría</th>
+          <th class="text-right">Stock Actual</th>
+          <th class="text-right">Stock Mínimo</th>
+          <th class="text-right">Déficit</th>
+          <th class="text-center">Severidad</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasStockAlerts}}
+          {{#each stockAlerts}}
+            <tr>
+              <td>{{ this.sku }}</td>
+              <td>{{ this.productName }}</td>
+              <td>{{ this.categoryName }}</td>
+              <td class="text-right">{{ this.currentStock }}</td>
+              <td class="text-right">{{ this.minStock }}</td>
+              <td class="text-right"><strong>{{ this.deficit }}</strong></td>
+              <td class="text-center"><span class="pill pill-danger">{{ this.severityLabel }}</span></td>
+            </tr>
+          {{/each}}
+        {{else}}
+          <tr><td colspan="7" class="empty-msg">Sin alertas de stock mínimo o agotado.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Producto</th>
+          <th>N° Lote</th>
+          <th>Marca Comercial</th>
+          <th class="text-center">Vencimiento</th>
+          <th class="text-center">Días Rest.</th>
+          <th class="text-right">Cant. Disponible</th>
+          <th class="text-center">Estado Lote</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasBatchAlerts}}
+          {{#each batchAlerts}}
+            <tr>
+              <td>{{ this.sku }}</td>
+              <td>{{ this.productName }}</td>
+              <td>{{ this.batchNumber }}</td>
+              <td>{{ this.commercialBrand }}</td>
+              <td class="text-center">{{ this.expirationDateFormatted }}</td>
+              <td class="text-center">{{ this.daysLabel }}</td>
+              <td class="text-right">{{ this.availableQuantity }}</td>
+              <td class="text-center"><span class="pill pill-warn">{{ this.alertLabel }}</span></td>
+            </tr>
+          {{/each}}
+        {{else}}
+          <tr><td colspan="8" class="empty-msg">Sin lotes vencidos, en cuarentena o próximos a vencer.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+
+    <div class="section-title">
+      <span>2. Stock Consolidado por Variante</span>
+      <span>Valorización: ${{ kpis.totalValuationFmt }}</span>
+    </div>
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Código</th>
+          <th>Producto</th>
+          <th>Tipo / Categoría</th>
+          <th>SKU</th>
+          <th>Presentación</th>
+          <th class="text-right">Stock</th>
+          <th class="text-right">Mín.</th>
+          <th class="text-right">Costo Unit.</th>
+          <th class="text-right">Valorización</th>
+          <th class="text-center">Estado</th>
+          <th>Lotes</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasStockRows}}
+          {{#each stockRows}}
+            <tr>
+              <td>{{ this.productCode }}</td>
+              <td><strong>{{ this.productName }}</strong></td>
+              <td>{{ this.productTypeLabel }} · {{ this.categoryName }}</td>
+              <td>{{ this.sku }}</td>
+              <td>{{ this.presentationLabel }} ({{ this.unitOfMeasure }})</td>
+              <td class="text-right">{{ this.currentStock }}</td>
+              <td class="text-right">{{ this.minStock }}</td>
+              <td class="text-right">${{ this.unitCostFmt }}</td>
+              <td class="text-right"><strong>${{ this.valuationFmt }}</strong></td>
+              <td class="text-center">{{ this.stockAlertLabel }}</td>
+              <td>{{ this.activeBatchesSummary }}</td>
+            </tr>
+          {{/each}}
+          <tr class="total-row">
+            <td colspan="8">TOTAL VALORIZACIÓN INVENTARIO</td>
+            <td class="text-right">${{ kpis.totalValuationFmt }}</td>
+            <td colspan="2"></td>
+          </tr>
+        {{else}}
+          <tr><td colspan="11" class="empty-msg">No se encontraron variantes activas para los filtros aplicados.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+
+    <div class="section-title">
+      <span>3. Kardex de Movimientos ({{ startDateFormatted }} - {{ endDateFormatted }})</span>
+      <span>Entradas: {{ kpis.entriesQty }} (${{ kardexSummary.totalEntriesCostFmt }}) | Salidas: {{ kpis.exitsQty }} (${{ kardexSummary.totalExitsCostFmt }})</span>
+    </div>
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Fecha / Hora</th>
+          <th>Tipo de Movimiento</th>
+          <th class="text-center">Dir.</th>
+          <th>SKU</th>
+          <th>Producto</th>
+          <th>N° Lote</th>
+          <th class="text-right">Cant.</th>
+          <th class="text-right">Ant.</th>
+          <th class="text-right">Post.</th>
+          <th class="text-right">Costo Total</th>
+          <th>Motivo / Notas</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasKardexRows}}
+          {{#each kardexRows}}
+            <tr>
+              <td class="text-center">{{ this.dateFormatted }}</td>
+              <td>{{ this.movementTypeLabel }}</td>
+              <td class="text-center">{{ this.direction }}</td>
+              <td>{{ this.sku }}</td>
+              <td>{{ this.productName }}</td>
+              <td>{{ this.batchNumber }}</td>
+              <td class="text-right">{{ this.quantity }}</td>
+              <td class="text-right">{{ this.stockBefore }}</td>
+              <td class="text-right">{{ this.stockAfter }}</td>
+              <td class="text-right">${{ this.totalCostFmt }}</td>
+              <td>{{ this.reasonOrNotes }}</td>
+            </tr>
+          {{/each}}
+        {{else}}
+          <tr><td colspan="11" class="empty-msg">Sin movimientos registrados en el rango seleccionado.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+
+    <div class="footer">
+      <span>SIRCA - Sistema Integral de Gestión de Planes de Salud</span>
+      <span>Documento generado automáticamente</span>
+    </div>
+  </div>
+</body>
+</html>
