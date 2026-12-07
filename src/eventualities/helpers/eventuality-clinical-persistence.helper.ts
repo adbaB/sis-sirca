@@ -30,6 +30,25 @@ const UPLOAD_ALLOWED_STATUSES: ReadonlySet<EventualityStatus> = new Set([
   EventualityStatus.UNDER_ADMIN_REVIEW,
 ]);
 
+const REPORT_NON_EDITABLE_STATUSES: ReadonlySet<EventualityStatus> = new Set([
+  EventualityStatus.PENDING_APPROVAL,
+  EventualityStatus.CLOSED,
+  EventualityStatus.REJECTED,
+  EventualityStatus.CANCELLED,
+]);
+
+export function isClinicalReportEditable(status: EventualityStatus): boolean {
+  return !REPORT_NON_EDITABLE_STATUSES.has(status);
+}
+
+export function assertReportEditAllowed(eventuality: Eventuality): void {
+  if (!isClinicalReportEditable(eventuality.status)) {
+    throw new InvalidDomainOperationException(
+      `No es posible editar el informe médico cuando la eventualidad está en estado ${eventuality.status}.`,
+    );
+  }
+}
+
 export async function assertUserClinicalOwnership(
   em: EntityManager,
   userId: string,

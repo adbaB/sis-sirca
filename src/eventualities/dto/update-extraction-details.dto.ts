@@ -13,6 +13,7 @@ import {
 } from 'class-validator';
 import {
   ConsumptionCategory,
+  ExtractionSourceType,
   ExtractionStatus,
 } from '../entities/eventuality-extraction-detail.entity';
 
@@ -49,6 +50,10 @@ export class UpdateExtractionItemDto {
   @IsOptional()
   @IsEnum(ExtractionStatus)
   readonly status?: ExtractionStatus;
+
+  @IsOptional()
+  @IsEnum(ExtractionSourceType)
+  readonly sourceType?: ExtractionSourceType;
 
   @IsOptional()
   @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')

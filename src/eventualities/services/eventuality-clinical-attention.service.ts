@@ -27,6 +27,7 @@ import {
 import {
   applyConsultationOutcomeInTx,
   applyReportPersistenceAndTransition,
+  assertReportEditAllowed,
   assertReportUploadAllowed,
   assertUserClinicalOwnership,
   replaceConsultationTreatmentItemsInTx,
@@ -64,6 +65,7 @@ export class EventualityClinicalAttentionService {
       relations: ['person', 'contractPerson'],
     });
     if (!eventuality) throw new EntityNotFoundException('Eventualidad', eventualityId);
+    assertReportEditAllowed(eventuality);
 
     const user = await assertUserClinicalOwnership(
       em,
@@ -151,6 +153,7 @@ export class EventualityClinicalAttentionService {
     const evtRepo = em.getRepository(Eventuality);
     const eventuality = await evtRepo.findOne({ where: { id } });
     if (!eventuality) throw new EntityNotFoundException('Eventualidad', id);
+    assertReportEditAllowed(eventuality);
 
     await applyReportPersistenceAndTransition(em, eventuality, dto, uploadedReportUrl);
     const savedEventuality = await evtRepo.save(eventuality);
@@ -191,6 +194,7 @@ export class EventualityClinicalAttentionService {
     const evtRepo = em.getRepository(Eventuality);
     const eventuality = await evtRepo.findOne({ where: { id } });
     if (!eventuality) throw new EntityNotFoundException('Eventualidad', id);
+    assertReportEditAllowed(eventuality);
 
     const effectiveUserId = userId ?? getContextUser()?.userId;
     if (effectiveUserId) {

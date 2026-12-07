@@ -1,25 +1,44 @@
-import { IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsArray, IsEnum, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 import { EventualityStatus, EventualityType } from '../entities/eventuality.entity';
+import { parseStatusListQuery } from '../helpers/eventuality-query.helper';
 
 export class FindEventualitiesDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(EventualityType)
-  type?: EventualityType;
+  readonly type?: EventualityType;
 
   @IsOptional()
   @IsEnum(EventualityStatus)
-  status?: EventualityStatus;
+  readonly status?: EventualityStatus;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => parseStatusListQuery(value))
+  @IsArray()
+  @IsEnum(EventualityStatus, { each: true })
+  readonly statuses?: EventualityStatus[];
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => parseStatusListQuery(value))
+  @IsArray()
+  @IsEnum(EventualityStatus, { each: true })
+  readonly excludeStatuses?: EventualityStatus[];
 
   @IsOptional()
   @IsUUID()
-  personId?: string;
+  readonly personId?: string;
 
   @IsOptional()
   @IsUUID()
-  contractId?: string;
+  readonly contractId?: string;
 
   @IsOptional()
   @IsString()
-  claimNumber?: string;
+  readonly claimNumber?: string;
+
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  readonly search?: string;
 }

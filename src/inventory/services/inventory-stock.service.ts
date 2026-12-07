@@ -5,12 +5,19 @@ import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
 import { EntityNotFoundException, InvalidDomainOperationException } from '../../common/exceptions';
 import { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
+import { UpdateBatchQuantityDto } from '../dto/update-batch-quantity.dto';
 import { UpdateBatchStatusDto } from '../dto/update-batch-status.dto';
 import { InventoryBatch } from '../entities/inventory-batch.entity';
 import { InventoryMovement, InventoryMovementType } from '../entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import { evaluateBatchStatusTransition } from '../helpers/inventory-adjustment.helper';
 import { buildBatchStatusMovementPayload } from '../helpers/inventory-adjustment-payload.helper';
+import {
+  applyBatchReloadMutation,
+  buildBatchQuantityEditMovementPayload,
+  computeBatchQuantityEditPlan,
+  findMatchingBatchInTx,
+} from '../helpers/inventory-batch-operations.helper';
 import { convertBoxToMinimumUnit } from '../helpers/inventory-conversion.helper';
 import { allocateFefoBatches, roundMoney, roundQuantity } from '../helpers/inventory-domain.helper';
 import {
@@ -67,16 +74,20 @@ export class InventoryStockService {
     }
 
     const batchRepo = em.getRepository(InventoryBatch);
-    const savedBatch = await batchRepo.save(
-      batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion)),
-    );
+    const existingBatch = await findMatchingBatchInTx(em, variant.id, dto.batchNumber);
+    const savedBatch = existingBatch
+      ? await batchRepo.save(applyBatchReloadMutation(existingBatch, dto, conversion))
+      : await batchRepo.save(
+          batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion)),
+        );
     const stockBefore = roundQuantity(Number(variant.currentStock));
     const stockAfter = roundQuantity(stockBefore + conversion.totalUnits);
     variant.currentStock = stockAfter;
     if (conversion.unitCost > 0) variant.unitCost = conversion.unitCost;
     await em.getRepository(InventoryProductVariant).save(variant);
 
-    const reasonOrNotes = buildBatchEntryDefaultNote(dto, conversion, variant.unitOfMeasure);
+    const baseNote = buildBatchEntryDefaultNote(dto, conversion, variant.unitOfMeasure);
+    const reasonOrNotes = existingBatch ? `Recarga a lote existente: ${baseNote}` : baseNote;
     await saveInventoryMovement(
       em,
       buildEntryMovementPayload({
@@ -214,6 +225,51 @@ export class InventoryStockService {
         }),
       );
     }
+    return batch;
+  }
+
+  @Transactional()
+  async updateBatchQuantity(
+    batchId: string,
+    dto: UpdateBatchQuantityDto,
+    userId?: string,
+  ): Promise<InventoryBatch> {
+    const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const batchRepo = em.getRepository(InventoryBatch);
+    const meta = await batchRepo.findOne({ where: { id: batchId }, select: ['id', 'variantId'] });
+    if (!meta) throw new EntityNotFoundException('InventoryBatch', batchId);
+
+    const variant = await lockVariantOrThrow(em, meta.variantId);
+    const batch = await batchRepo.findOne({
+      where: { id: batchId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!batch) throw new EntityNotFoundException('InventoryBatch', batchId);
+
+    const stockBefore = roundQuantity(Number(variant.currentStock));
+    const plan = computeBatchQuantityEditPlan(batch, stockBefore, dto.newAvailableQuantity);
+    if (!plan.changed) return batch;
+
+    batch.availableQuantity = plan.targetQty;
+    batch.initialQuantity = plan.newInitialQuantity;
+    batch.status = plan.newStatus;
+    variant.currentStock = plan.newVariantStock;
+    await batchRepo.save(batch);
+    await em.getRepository(InventoryProductVariant).save(variant);
+
+    await saveInventoryMovement(
+      em,
+      buildBatchQuantityEditMovementPayload({
+        variantId: variant.id,
+        batchId: batch.id,
+        batchNumber: batch.batchNumber,
+        unitCost: batch.unitCost,
+        stockBefore,
+        plan,
+        reason: dto.reason,
+        userId,
+      }),
+    );
     return batch;
   }
 }

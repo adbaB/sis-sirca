@@ -12,7 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { IngredientConcentrationInputDto } from './ingredient-concentration.dto';
-import { trimString, trimUpper } from './inventory-dto-transforms';
+import { trimString, trimUpper, trimUpperOptional } from './inventory-dto-transforms';
 
 export class UpdateInventoryVariantDto {
   @IsOptional()
@@ -72,6 +72,24 @@ export class UpdateInventoryVariantDto {
   @IsInt()
   @Min(1)
   readonly unitsPerBox?: number;
+  @IsOptional()
+  @IsBoolean()
+  readonly isMeasurable?: boolean;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  readonly contentPerUnit?: number | null;
+  @IsOptional()
+  @Transform(({ value }) => trimUpperOptional(value))
+  @IsString()
+  @MaxLength(30)
+  readonly usageUnit?: string | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  readonly defaultUsageQuantity?: number | null;
   @IsOptional()
   @Transform(({ value }) => trimString(value))
   @IsString()

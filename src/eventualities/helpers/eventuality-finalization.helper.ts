@@ -153,7 +153,11 @@ export function buildUpdatedExtractionPayloads(
       calculatedSalePrice: Number((lineTotal * Number(eventuality.appliedFactor)).toFixed(2)),
       category: it.category,
       status: itemStatus,
-      sourceType: prev?.sourceType ?? ExtractionSourceType.MANUAL,
+      sourceType:
+        prev?.sourceType ??
+        (it.sourceType === ExtractionSourceType.OCR
+          ? ExtractionSourceType.OCR
+          : ExtractionSourceType.MANUAL),
       cutoffDate:
         it.cutoffDate !== undefined
           ? it.cutoffDate

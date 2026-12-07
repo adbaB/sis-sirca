@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -71,6 +72,24 @@ export class CreateInventoryVariantInputDto {
   @Min(1)
   readonly unitsPerBox?: number = 1;
   @IsOptional()
+  @IsBoolean()
+  readonly isMeasurable?: boolean = false;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  readonly contentPerUnit?: number | null;
+  @IsOptional()
+  @Transform(({ value }) => trimUpperOptional(value))
+  @IsString()
+  @MaxLength(30)
+  readonly usageUnit?: string | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @Min(0.001)
+  readonly defaultUsageQuantity?: number | null;
+  @IsOptional()
   @Transform(({ value }) => trimString(value))
   @IsString()
   @MaxLength(120)
@@ -104,4 +123,9 @@ export class CreateInventoryVariantInputDto {
   @ValidateNested()
   @Type(() => InitialBatchInputDto)
   readonly initialBatch?: InitialBatchInputDto;
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => InitialBatchInputDto)
+  readonly initialBatches?: InitialBatchInputDto[];
 }

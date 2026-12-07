@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigType } from '@nestjs/config';
 import OpenAI from 'openai';
 import config from '../../config/configurations';
+import { DEFAULT_OCR_MODEL } from '../../ocr/ocr.service';
 import { ConsumptionCategory } from '../entities/eventuality-extraction-detail.entity';
 
 export interface ExtractedConsumptionItemResult {
@@ -72,6 +73,10 @@ export class EventualityOcrService {
       baseURL: 'https://openrouter.ai/api/v1',
       apiKey: apiKey ?? 'dummy-key-for-tests',
     });
+  }
+
+  private resolveOcrModel(): string {
+    return this.configService.openrouter?.model || DEFAULT_OCR_MODEL;
   }
 
   /**
@@ -245,7 +250,7 @@ Reglas numéricas:
 - No agregues texto markdown antes ni después, únicamente el JSON.`;
 
       const response = await this.openai.chat.completions.create({
-        model: 'anthropic/claude-sonnet-5.5',
+        model: this.resolveOcrModel(),
         messages: [
           {
             role: 'user',
@@ -405,7 +410,7 @@ REGLAS GENERALES:
 
       const response = await this.openai.chat.completions.create(
         {
-          model: 'anthropic/claude-sonnet-5.5',
+          model: this.resolveOcrModel(),
           messages: [
             {
               role: 'system',
@@ -519,7 +524,7 @@ REGLAS GENERALES:
 
       const response = await this.openai.chat.completions.create(
         {
-          model: 'anthropic/claude-sonnet-5.5',
+          model: this.resolveOcrModel(),
           messages: [
             {
               role: 'system',

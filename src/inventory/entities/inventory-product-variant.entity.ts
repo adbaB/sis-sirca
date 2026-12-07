@@ -37,6 +37,11 @@ export interface IngredientConcentrationItem {
 @Check('CHK_inv_variants_min_stock', '"min_stock" >= 0')
 @Check('CHK_inv_variants_max_stock', '"max_stock" IS NULL OR "max_stock" >= 0')
 @Check('CHK_inv_variants_units_per_box', '"units_per_box" >= 1')
+@Check('CHK_inv_variants_content_per_unit', '"content_per_unit" IS NULL OR "content_per_unit" > 0')
+@Check(
+  'CHK_inv_variants_default_usage_quantity',
+  '"default_usage_quantity" IS NULL OR "default_usage_quantity" > 0',
+)
 export class InventoryProductVariant {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -83,6 +88,32 @@ export class InventoryProductVariant {
 
   @Column({ type: 'int', default: 1, name: 'units_per_box' })
   unitsPerBox: number;
+
+  @Column({ type: 'boolean', default: false, name: 'is_measurable' })
+  isMeasurable: boolean;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    nullable: true,
+    name: 'content_per_unit',
+    transformer: nullableDecimalTransformer,
+  })
+  contentPerUnit?: number | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true, name: 'usage_unit' })
+  usageUnit?: string | null;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    nullable: true,
+    name: 'default_usage_quantity',
+    transformer: nullableDecimalTransformer,
+  })
+  defaultUsageQuantity?: number | null;
 
   @Column({ type: 'varchar', length: 120, nullable: true, name: 'storage_location' })
   storageLocation?: string | null;

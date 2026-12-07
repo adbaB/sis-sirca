@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import {
   ConsumptionCategory,
@@ -44,6 +44,18 @@ import { formatToISODateString, getCaracasTodayJSDate } from '../../common/utils
 import { generateClaimNumber } from '../helpers/claim-number-generator.helper';
 import { createApsDraftMedicalReport } from '../helpers/consultation-artifacts.helper';
 import { calculateCoverageCapAndExcess } from '../helpers/eventuality-hospitalization.helper';
+import {
+  buildOcrExtractionDetailPayloads,
+  computeMergedConsumptionTotals,
+  partitionConsumptionItemsForOcrReplace,
+} from '../helpers/eventuality-consumption-merge.helper';
+import {
+  buildEventualityApprovalBroadcastMessage,
+  buildEventualityRejectionBroadcastMessage,
+  deduplicateNotificationPhones,
+  extractWhatsappActorPhone,
+} from '../helpers/eventuality-notification.helper';
+import { applyEventualityListFilters } from '../helpers/eventuality-query.helper';
 import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
 import { CreateHospitalizationDto } from '../dto/create-hospitalization.dto';
@@ -514,47 +526,39 @@ export class EventualitiesService {
       const detailRepo = manager.getRepository(EventualityExtractionDetail);
 
       let savedDetails: EventualityExtractionDetail[] = [];
+      let allItems: EventualityExtractionDetail[] = [];
 
       if (ocrSucceeded) {
         if (mode === 'REPLACE') {
-          await detailRepo.delete({ eventualityId: eventuality.id });
+          const existingDetails = await detailRepo.find({
+            where: { eventualityId: eventuality.id },
+          });
+          const { replaceableOcrIds } = partitionConsumptionItemsForOcrReplace(existingDetails);
+          if (replaceableOcrIds.length > 0) {
+            await detailRepo.delete({ id: In(replaceableOcrIds) });
+          }
         }
 
-        const newDetails = processedItems.map((it) => {
-          const itemSalePrice = Number(
-            (it.totalCost * Number(eventuality.appliedFactor)).toFixed(2),
-          );
-          return detailRepo.create({
-            eventualityId: eventuality.id,
-            category: it.category,
-            itemName: it.name,
-            quantity: it.quantity,
-            unitCost: it.unitCost,
-            totalCost: it.totalCost,
-            unitCostBs: it.unitCostBs ?? null,
-            totalCostBs: it.totalCostBs ?? null,
-            calculatedSalePrice: itemSalePrice,
-            status: ExtractionStatus.EXTRACTED,
-            rawLineText: it.rawLineText,
-            cutoffDate: cutoffDate ? new Date(cutoffDate) : null,
-            sourceFileUrl: consumptionPdfUrl,
-          });
-        });
+        const newPayloads = buildOcrExtractionDetailPayloads(
+          eventuality.id,
+          processedItems,
+          Number(eventuality.appliedFactor),
+          cutoffDate,
+          consumptionPdfUrl,
+        );
+        savedDetails =
+          newPayloads.length > 0
+            ? await detailRepo.save(newPayloads.map((payload) => detailRepo.create(payload)))
+            : [];
 
-        savedDetails = await detailRepo.save(newDetails);
-
-        const allActiveItems = await detailRepo.find({
+        const reloadedItems = await detailRepo.find({
           where: { eventualityId: eventuality.id },
+          relations: { inventoryVariant: { product: true } },
         });
-        const itemsToCalculate = allActiveItems.length > 0 ? allActiveItems : savedDetails;
-        const unremovedItems = itemsToCalculate.filter(
-          (i) => i.status !== ExtractionStatus.REMOVED,
-        );
-        const totalCostBase = Number(
-          unremovedItems.reduce((sum, i) => sum + Number(i.totalCost || 0), 0).toFixed(2),
-        );
-        const newEstimatedCoverage = Number(
-          (totalCostBase * Number(eventuality.appliedFactor)).toFixed(2),
+        allItems = reloadedItems.length > 0 ? reloadedItems : savedDetails;
+        const { totalCostBase, newEstimatedCoverage } = computeMergedConsumptionTotals(
+          allItems,
+          Number(eventuality.appliedFactor),
         );
 
         // Ajustar saldo con tope (sin bloquear con excepción si excede)
@@ -627,6 +631,7 @@ export class EventualitiesService {
       return {
         eventuality: updatedEventuality,
         extractedItems: savedDetails,
+        allItems: allItems.length > 0 ? allItems : savedDetails,
         totals: {
           detectedCurrency: ocrResult.currency,
           exchangeRateDate: resolvedExchangeRateDate,
@@ -968,29 +973,7 @@ export class EventualitiesService {
       .leftJoinAndSelect('e.parentEventuality', 'parentEvt')
       .orderBy('e.createdAt', 'DESC');
 
-    if (query.type) {
-      qb.andWhere('e.type = :type', { type: query.type });
-    }
-
-    if (query.status) {
-      qb.andWhere('e.status = :status', { status: query.status });
-    }
-
-    if (query.personId) {
-      qb.andWhere('e.personId = :personId', { personId: query.personId });
-    }
-
-    if (query.claimNumber) {
-      qb.andWhere('e.claimNumber ILIKE :claimNumber', {
-        claimNumber: `%${query.claimNumber}%`,
-      });
-    }
-
-    if (query.contractId) {
-      qb.andWhere('cp.contractId = :contractId', {
-        contractId: query.contractId,
-      });
-    }
+    applyEventualityListFilters(qb, query);
 
     return paginateQueryBuilder(qb, query);
   }
@@ -1002,14 +985,19 @@ export class EventualitiesService {
    */
   async approveEmergency(id: string, user?: { userId?: string }): Promise<Eventuality> {
     const approved = await this.dataSource.transaction(async (manager: EntityManager) => {
-      const eventuality = await manager.getRepository(Eventuality).findOne({
+      const evtRepo = manager.getRepository(Eventuality);
+      const locked = await evtRepo.findOne({
         where: { id },
-        relations: ['person', 'coveragePeriod'],
+        lock: { mode: 'pessimistic_write' },
       });
-
-      if (!eventuality) {
+      if (!locked) {
         throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
       }
+      const eventuality =
+        (await evtRepo.findOne({
+          where: { id },
+          relations: ['person', 'coveragePeriod'],
+        })) ?? locked;
 
       if (eventuality.status !== EventualityStatus.PENDING_APPROVAL) {
         throw new BadRequestException(
@@ -1072,18 +1060,11 @@ export class EventualitiesService {
     }
 
     const alertConfig = await this.getConsumptionAlertConfig();
-    const typeLabel =
-      approved.type === EventualityType.HOSPITALIZATION ? 'Hospitalización' : 'Emergencia';
-    const message =
-      `✅ EVENTUALIDAD APROBADA - SIRCA\n` +
-      `La solicitud de ${typeLabel} ha sido aprobada exitosamente.\n\n` +
-      `• Nro de Eventualidad: ${approved.claimNumber}\n` +
-      `• Paciente: ${approved.person?.name ?? 'Afiliado'}\n` +
-      `• Clínica: ${approved.clinicName}\n` +
-      `• Cobertura Reservada: $${Number(approved.reservedCoverageAmount).toFixed(2)}\n` +
-      `• Aprobado por: ${approved.approvedBy}`;
+    const actorPhone = extractWhatsappActorPhone(user?.userId);
+    const recipients = deduplicateNotificationPhones(alertConfig.notificationPhones, actorPhone);
+    const message = buildEventualityApprovalBroadcastMessage(approved);
 
-    void this.sendWhatsappNotifications(alertConfig.notificationPhones, message);
+    void this.sendWhatsappNotifications(recipients, message);
 
     return approved;
   }
@@ -1099,14 +1080,19 @@ export class EventualitiesService {
     user?: { userId?: string },
   ): Promise<Eventuality> {
     const rejected = await this.dataSource.transaction(async (manager: EntityManager) => {
-      const eventuality = await manager.getRepository(Eventuality).findOne({
+      const evtRepo = manager.getRepository(Eventuality);
+      const locked = await evtRepo.findOne({
         where: { id },
-        relations: ['person'],
+        lock: { mode: 'pessimistic_write' },
       });
-
-      if (!eventuality) {
+      if (!locked) {
         throw new NotFoundException(`Eventualidad con ID "${id}" no encontrada.`);
       }
+      const eventuality =
+        (await evtRepo.findOne({
+          where: { id },
+          relations: ['person'],
+        })) ?? locked;
 
       if (eventuality.status !== EventualityStatus.PENDING_APPROVAL) {
         throw new BadRequestException(
@@ -1119,21 +1105,15 @@ export class EventualitiesService {
         dto.reason || 'Rechazado por exceder umbral de cobertura sin autorización.';
       eventuality.closedAt = new Date();
 
-      return manager.getRepository(Eventuality).save(eventuality);
+      return evtRepo.save(eventuality);
     });
 
     const alertConfig = await this.getConsumptionAlertConfig();
-    const rejectTypeLabel =
-      rejected.type === EventualityType.HOSPITALIZATION ? 'Hospitalización' : 'Emergencia';
-    const message =
-      `❌ EVENTUALIDAD RECHAZADA - SIRCA\n` +
-      `La solicitud de ${rejectTypeLabel} ha sido rechazada.\n\n` +
-      `• Paciente: ${rejected.person?.name ?? 'Afiliado'}\n` +
-      `• Clínica: ${rejected.clinicName}\n` +
-      `• Motivo: ${rejected.rejectionReason}\n` +
-      `• Rechazado por: ${user?.userId ?? 'ADMIN'}`;
+    const actorPhone = extractWhatsappActorPhone(user?.userId);
+    const recipients = deduplicateNotificationPhones(alertConfig.notificationPhones, actorPhone);
+    const message = buildEventualityRejectionBroadcastMessage(rejected, user?.userId ?? 'ADMIN');
 
-    void this.sendWhatsappNotifications(alertConfig.notificationPhones, message);
+    void this.sendWhatsappNotifications(recipients, message);
 
     return rejected;
   }
@@ -1253,12 +1233,8 @@ export class EventualitiesService {
   private async sendWhatsappNotifications(phones: string[], text: string): Promise<void> {
     if (!phones || phones.length === 0) return;
 
-    for (const rawPhone of phones) {
-      const phone = normalizeWhatsappPhone(rawPhone);
-      if (!phone) {
-        this.logger.warn(`Número de teléfono inválido para WhatsApp: ${rawPhone}`);
-        continue;
-      }
+    const uniquePhones = deduplicateNotificationPhones(phones);
+    for (const phone of uniquePhones) {
       try {
         await this.metaWhatsappService.sendMessage(phone, text);
         this.logger.log(`Notificación WhatsApp enviada con éxito a ${phone}`);

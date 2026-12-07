@@ -13,6 +13,7 @@ import {
   normalizeSearchToken,
   type StockAlertLevel,
 } from './inventory-search.helper';
+import { computeVariantUsageMetrics } from './inventory-usage.helper';
 
 export interface AvailableInventoryVariantDto {
   readonly id: string;
@@ -27,6 +28,13 @@ export interface AvailableInventoryVariantDto {
   readonly presentation: string | null;
   readonly administrationRoute: string | null;
   readonly unitOfMeasure: string;
+  readonly isMeasurable: boolean;
+  readonly contentPerUnit: number | null;
+  readonly usageUnit: string | null;
+  readonly defaultUsageQuantity: number | null;
+  readonly stockDeductionPerUse: number;
+  readonly usesPerStockUnit: number | null;
+  readonly estimatedRemainingUses: number | null;
   readonly currentStock: number;
   readonly minStock: number;
   readonly unitCost: number;
@@ -76,6 +84,14 @@ export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableI
   const nearestExpirationDate = dated[0] ?? null;
   const expirationStatus = classifyExpirationStatus(nearestExpirationDate);
   const hasExpiringSoonBatch = activeBatches.some((b) => b.status === 'EXPIRING_SOON');
+  const currentStock = roundQuantity(Number(v.currentStock));
+  const usageMetrics = computeVariantUsageMetrics({
+    isMeasurable: v.isMeasurable,
+    contentPerUnit: v.contentPerUnit,
+    usageUnit: v.usageUnit,
+    defaultUsageQuantity: v.defaultUsageQuantity,
+    currentStock,
+  });
 
   return {
     id: v.id,
@@ -90,7 +106,18 @@ export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableI
     presentation: v.presentation ?? null,
     administrationRoute: v.administrationRoute ?? null,
     unitOfMeasure: v.unitOfMeasure,
-    currentStock: roundQuantity(Number(v.currentStock)),
+    isMeasurable: usageMetrics.isMeasurable,
+    contentPerUnit:
+      v.contentPerUnit !== null && v.contentPerUnit !== undefined ? Number(v.contentPerUnit) : null,
+    usageUnit: v.usageUnit ?? null,
+    defaultUsageQuantity:
+      v.defaultUsageQuantity !== null && v.defaultUsageQuantity !== undefined
+        ? Number(v.defaultUsageQuantity)
+        : null,
+    stockDeductionPerUse: usageMetrics.stockDeductionPerUse,
+    usesPerStockUnit: usageMetrics.usesPerStockUnit,
+    estimatedRemainingUses: usageMetrics.estimatedRemainingUses,
+    currentStock,
     minStock: roundQuantity(Number(v.minStock)),
     unitCost: Number(v.unitCost),
     salePrice: v.salePrice !== null && v.salePrice !== undefined ? Number(v.salePrice) : null,

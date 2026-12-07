@@ -5,6 +5,7 @@ import { FindStaffDispensationsDto } from '../dto/find-staff-dispensations.dto';
 import { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
 import { QueryAvailableVariantsDto } from '../dto/query-inventory.dto';
 import { QueryInventoryMovementsDto } from '../dto/query-inventory-movements.dto';
+import { UpdateBatchQuantityDto } from '../dto/update-batch-quantity.dto';
 import { UpdateBatchStatusDto } from '../dto/update-batch-status.dto';
 import { InventoryStockQueryService } from '../services/inventory-stock-query.service';
 import { InventoryStockService } from '../services/inventory-stock.service';
@@ -32,6 +33,16 @@ export class InventoryStockController {
     @CurrentUser() user?: JwtPayload,
   ) {
     return this.stockService.updateBatchStatus(id, dto, user?.userId);
+  }
+
+  @Patch('batches/:id/quantity')
+  @RequirePermissions('manage:inventory-stock', 'update:inventory')
+  updateBatchQuantity(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateBatchQuantityDto,
+    @CurrentUser() user?: JwtPayload,
+  ) {
+    return this.stockService.updateBatchQuantity(id, dto, user?.userId);
   }
 
   @Post('batches/entry')

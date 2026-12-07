@@ -8,6 +8,7 @@ import type {
 import type { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import type { BoxConversionResult } from './inventory-conversion.helper';
 import { type FefoBatchAllocation, roundMoney, roundQuantity } from './inventory-domain.helper';
+import { type NormalizedVariantUsageConfig } from './inventory-usage.helper';
 
 export interface DeductStockFefoParams {
   readonly variantId: string;
@@ -118,6 +119,7 @@ export function buildNewVariantPayload(
   resolvedConc: string | null,
   unitsPerBox: number,
   unitCost: number,
+  usageConfig?: NormalizedVariantUsageConfig,
 ) {
   return {
     productId,
@@ -132,6 +134,10 @@ export function buildNewVariantPayload(
     sizeOrGauge: dto.sizeOrGauge ?? null,
     unitOfMeasure: dto.unitOfMeasure,
     unitsPerBox,
+    isMeasurable: usageConfig?.isMeasurable ?? false,
+    contentPerUnit: usageConfig?.contentPerUnit ?? null,
+    usageUnit: usageConfig?.usageUnit ?? null,
+    defaultUsageQuantity: usageConfig?.defaultUsageQuantity ?? null,
     storageLocation: dto.storageLocation ?? null,
     unitCost,
     salePrice:
@@ -150,26 +156,36 @@ export function buildInitialBatchEntryDto(
   unitsPerBox: number,
   unitCost: number,
 ): RegisterBatchEntryDto | null {
-  const hasInitialStock =
-    dto.initialBatch &&
-    ((dto.initialBatch.quantity ?? 0) > 0 || (dto.initialBatch.boxesCount ?? 0) > 0);
-  if (!dto.initialBatch || !hasInitialStock) return null;
+  const entries = buildInitialBatchEntryDtos(variantId, dto, unitsPerBox, unitCost);
+  return entries[0] ?? null;
+}
 
-  return {
-    variantId,
-    batchNumber: dto.initialBatch.batchNumber,
-    commercialBrand: dto.initialBatch.commercialBrand,
-    manufacturer: dto.initialBatch.manufacturer,
-    expirationDate: dto.initialBatch.expirationDate,
-    quantity: dto.initialBatch.quantity,
-    boxesCount: dto.initialBatch.boxesCount,
-    unitsPerBox: dto.initialBatch.unitsPerBox ?? unitsPerBox,
-    costPerBox:
-      dto.initialBatch.costPerBox ??
-      (dto.initialBatch.unitCost !== undefined ? undefined : dto.boxCost),
-    unitCost: dto.initialBatch.unitCost ?? unitCost,
-    supplierName: dto.initialBatch.supplierName,
-    invoiceReference: dto.initialBatch.invoiceReference,
-    notes: 'Stock inicial al crear variante/producto',
-  };
+export function buildInitialBatchEntryDtos(
+  variantId: string,
+  dto: CreateInventoryVariantInputDto,
+  unitsPerBox: number,
+  unitCost: number,
+): RegisterBatchEntryDto[] {
+  const rawBatches = [
+    ...(dto.initialBatches ?? []),
+    ...(dto.initialBatch ? [dto.initialBatch] : []),
+  ];
+
+  return rawBatches
+    .filter((batch) => (batch.quantity ?? 0) > 0 || (batch.boxesCount ?? 0) > 0)
+    .map((batch) => ({
+      variantId,
+      batchNumber: batch.batchNumber,
+      commercialBrand: batch.commercialBrand,
+      manufacturer: batch.manufacturer,
+      expirationDate: batch.expirationDate,
+      quantity: batch.quantity,
+      boxesCount: batch.boxesCount,
+      unitsPerBox: batch.unitsPerBox ?? unitsPerBox,
+      costPerBox: batch.costPerBox ?? (batch.unitCost !== undefined ? undefined : dto.boxCost),
+      unitCost: batch.unitCost ?? unitCost,
+      supplierName: batch.supplierName,
+      invoiceReference: batch.invoiceReference,
+      notes: 'Stock inicial al crear variante/producto',
+    }));
 }

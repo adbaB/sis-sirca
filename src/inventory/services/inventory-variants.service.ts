@@ -23,9 +23,10 @@ import {
   roundQuantity,
 } from '../helpers/inventory-domain.helper';
 import {
-  buildInitialBatchEntryDto,
+  buildInitialBatchEntryDtos,
   buildNewVariantPayload,
 } from '../helpers/inventory-payload.helper';
+import { validateVariantUsageConfig } from '../helpers/inventory-usage.helper';
 import { InventoryStockService } from './inventory-stock.service';
 
 @Injectable()
@@ -136,6 +137,12 @@ export class InventoryVariantsService {
       costPerBox: dto.boxCost,
       directUnitCost: dto.unitCost ?? 0,
     }).unitCost;
+    const usageConfig = validateVariantUsageConfig({
+      isMeasurable: dto.isMeasurable,
+      contentPerUnit: dto.contentPerUnit,
+      usageUnit: dto.usageUnit,
+      defaultUsageQuantity: dto.defaultUsageQuantity,
+    });
 
     const payload = buildNewVariantPayload(
       productId,
@@ -144,11 +151,12 @@ export class InventoryVariantsService {
       resolvedConc,
       unitsPerBox,
       unitCost,
+      usageConfig,
     );
     const saved = await variantRepository.save(variantRepository.create(payload));
 
-    const batchEntryDto = buildInitialBatchEntryDto(saved.id, dto, unitsPerBox, unitCost);
-    if (batchEntryDto) {
+    const batchEntries = buildInitialBatchEntryDtos(saved.id, dto, unitsPerBox, unitCost);
+    for (const batchEntryDto of batchEntries) {
       await this.stockService.registerBatchEntry(
         batchEntryDto,
         userId,
@@ -198,6 +206,27 @@ export class InventoryVariantsService {
     if (dto.minStock !== undefined) variant.minStock = roundQuantity(dto.minStock);
     if (dto.maxStock !== undefined) {
       variant.maxStock = dto.maxStock === null ? null : roundQuantity(dto.maxStock);
+    }
+    if (
+      dto.isMeasurable !== undefined ||
+      dto.contentPerUnit !== undefined ||
+      dto.usageUnit !== undefined ||
+      dto.defaultUsageQuantity !== undefined
+    ) {
+      const normalizedUsage = validateVariantUsageConfig({
+        isMeasurable: dto.isMeasurable ?? variant.isMeasurable,
+        contentPerUnit:
+          dto.contentPerUnit !== undefined ? dto.contentPerUnit : variant.contentPerUnit,
+        usageUnit: dto.usageUnit !== undefined ? dto.usageUnit : variant.usageUnit,
+        defaultUsageQuantity:
+          dto.defaultUsageQuantity !== undefined
+            ? dto.defaultUsageQuantity
+            : variant.defaultUsageQuantity,
+      });
+      variant.isMeasurable = normalizedUsage.isMeasurable;
+      variant.contentPerUnit = normalizedUsage.contentPerUnit;
+      variant.usageUnit = normalizedUsage.usageUnit;
+      variant.defaultUsageQuantity = normalizedUsage.defaultUsageQuantity;
     }
     if (dto.isActive !== undefined) variant.isActive = dto.isActive;
   }
