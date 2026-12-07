@@ -2,8 +2,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataSource } from 'typeorm';
 import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
 import { ContractCoveragePeriod } from '../../contracts/entities/contract-coverage-period.entity';
+import { ContractPerson } from '../../contracts/entities/contract-person.entity';
+import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { ExchangeRateService } from '../../exchange-rate/services/exchange-rate.service';
+import { MedicalService } from '../../plans/entities/medical-service.entity';
+import { PlanService } from '../../plans/entities/plan-service.entity';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import {
@@ -250,6 +254,7 @@ describe('EventualityFinalizationService', () => {
       id: 'evt-study-2',
       type: EventualityType.STUDY,
       status: EventualityStatus.SCHEDULED,
+      contractPersonId: 'cp-1',
       appliedFactor: 2.0,
       coveragePeriodId: 'period-1',
       reservedCoverageAmount: 0,
@@ -259,6 +264,25 @@ describe('EventualityFinalizationService', () => {
       findOne: vi.fn().mockResolvedValue(evt),
       save: vi.fn(async (d) => d),
     });
+    repos.set(ContractPerson, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'cp-1',
+        affiliationDate: new Date('2025-01-01'),
+        plan: { id: 'plan-1', name: 'Oro' },
+        contract: { id: 'c-1', affiliationDate: new Date('2025-01-01') },
+      }),
+    });
+    repos.set(MedicalService, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'srv-doppler',
+        name: 'Eco Doppler',
+        categoryId: 'cat-img',
+      }),
+    });
+    repos.set(PlanService, {
+      findOne: vi.fn().mockResolvedValue({ waitingPeriodDays: 0 }),
+    });
+    repos.set(ContractPersonExclusion, { find: vi.fn().mockResolvedValue([]) });
     repos.set(EventualityExtractionDetail, {
       find: vi.fn().mockResolvedValue([]),
       delete: vi.fn().mockResolvedValue({ affected: 0 }),
@@ -280,6 +304,58 @@ describe('EventualityFinalizationService', () => {
 
     expect(updated.status).toBe(EventualityStatus.UNDER_ADMIN_REVIEW);
     expect(updated.extractionDetails![0].medicalServiceId).toBe('srv-doppler');
+  });
+
+  it('rejects out-of-plan medicalServiceId on STUDY updateExtractionDetails', async () => {
+    const evt = {
+      id: 'evt-study-out',
+      type: EventualityType.STUDY,
+      status: EventualityStatus.SCHEDULED,
+      contractPersonId: 'cp-1',
+      appliedFactor: 2.0,
+      coveragePeriodId: 'period-1',
+      reservedCoverageAmount: 0,
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(ContractPerson, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'cp-1',
+        affiliationDate: new Date('2025-01-01'),
+        plan: { id: 'plan-1', name: 'Oro' },
+        contract: { id: 'c-1', affiliationDate: new Date('2025-01-01') },
+      }),
+    });
+    repos.set(MedicalService, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'srv-out',
+        name: 'Resonancia Excluida',
+        categoryId: 'cat-img',
+      }),
+    });
+    repos.set(PlanService, { findOne: vi.fn().mockResolvedValue(null) });
+    repos.set(ContractPersonExclusion, { find: vi.fn().mockResolvedValue([]) });
+    repos.set(EventualityExtractionDetail, {
+      find: vi.fn().mockResolvedValue([]),
+      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+    });
+
+    await expect(
+      service.updateExtractionDetails('evt-study-out', {
+        items: [
+          {
+            itemName: 'Resonancia Excluida',
+            quantity: 1,
+            unitCost: 120,
+            category: ConsumptionCategory.SERVICIO,
+            medicalServiceId: 'srv-out',
+          },
+        ],
+      }),
+    ).rejects.toThrow(InvalidDomainOperationException);
   });
 
   it('preserves existing SIRCA_INVENTORY rows intact in updateExtractionDetails and includes their active amounts in totals', async () => {

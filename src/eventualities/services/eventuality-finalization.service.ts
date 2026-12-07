@@ -26,6 +26,7 @@ import {
   sumExtractionCostsByCategory,
   summarizePreservedSircaItems,
 } from '../helpers/eventuality-finalization.helper';
+import { assertStudyExtractionServicesEligible } from '../helpers/study-plan-guard.helper';
 
 const INVOICE_MANDATORY_TYPES: ReadonlySet<EventualityType> = new Set([
   EventualityType.EMERGENCY,
@@ -118,12 +119,13 @@ export class EventualityFinalizationService {
     const { sircaItems, sircaIds, nonSircaItems, sircaTotalCost, sircaCoverage } =
       summarizePreservedSircaItems(prevItems);
     const prevById = new Map(nonSircaItems.map((p) => [p.id, p]));
+    const editableDtoItems = dto.items.filter((it) => !it.id || !sircaIds.has(it.id));
+    await assertStudyExtractionServicesEligible(em, eventuality, editableDtoItems, prevById);
+
     const nonSircaIds = nonSircaItems.map((p) => p.id).filter(Boolean);
     if (nonSircaIds.length > 0) {
       await detailRepo.delete({ id: In(nonSircaIds) });
     }
-
-    const editableDtoItems = dto.items.filter((it) => !it.id || !sircaIds.has(it.id));
     const { payloads, newTotalCost } = buildUpdatedExtractionPayloads(
       eventuality,
       editableDtoItems,

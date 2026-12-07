@@ -1315,13 +1315,12 @@ export class EventualitiesService {
       }
 
       let doctorId: string | null = null;
-      let doctor: Doctor | null = null;
       if (dto.doctorId) {
-        doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
+        const doctor = await manager.getRepository(Doctor).findOne({ where: { id: dto.doctorId } });
         if (doctor) doctorId = doctor.id;
       }
 
-      const srvId = dto.medicalServiceId || doctor?.defaultMedicalServiceId || null;
+      const srvId = dto.medicalServiceId ?? null;
       const validatedService = srvId
         ? await assertServiceCoveredForAffiliation(manager, cp, srvId)
         : null;

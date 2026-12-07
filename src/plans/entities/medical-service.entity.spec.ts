@@ -1,4 +1,5 @@
 import { HealthCategory } from '../../contracts/entities/health-declaration.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 import { MedicalService } from './medical-service.entity';
 import { ServiceCategory } from './service-category.entity';
 
@@ -9,6 +10,7 @@ describe('MedicalService Entity', () => {
     service.code = 'HEM-01';
     service.name = 'Hematología Completa';
     service.description = 'Perfil hematológico';
+    service.serviceType = MedicalServiceType.LABORATORIO;
     service.categoryId = 'cat-uuid-1';
     service.linkedHealthCategories = [HealthCategory.CARDIOVASCULAR, HealthCategory.ENDOCRINA];
     service.isActive = true;
@@ -19,6 +21,7 @@ describe('MedicalService Entity', () => {
     expect(service.id).toBe('a1b2c3d4-e5f6-4a1b-8c2d-3e4f5a6b7c8d');
     expect(service.code).toBe('HEM-01');
     expect(service.name).toBe('Hematología Completa');
+    expect(service.serviceType).toBe(MedicalServiceType.LABORATORIO);
     expect(service.categoryId).toBe('cat-uuid-1');
     expect(service.linkedHealthCategories).toContain(HealthCategory.CARDIOVASCULAR);
     expect(service.linkedHealthCategories).toContain(HealthCategory.ENDOCRINA);

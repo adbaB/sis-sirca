@@ -26,6 +26,7 @@ import { EventualityConsumptionController } from './controllers/eventuality-cons
 import { EventualityInventoryController } from './controllers/eventuality-inventory.controller';
 import { EventualitiesService } from './services/eventualities.service';
 import { EventualityHospitalizationService } from './services/eventuality-hospitalization.service';
+import { EventualityBookingService } from './services/eventuality-booking.service';
 import { EventualityConsultationService } from './services/eventuality-consultation.service';
 import { EventualityConsultationLifecycleService } from './services/eventuality-consultation-lifecycle.service';
 import { ConsultationFairnessService } from './services/consultation-fairness.service';
@@ -83,6 +84,7 @@ import { NursingModule } from '../nursing/nursing.module';
   providers: [
     EventualitiesService,
     EventualityHospitalizationService,
+    EventualityBookingService,
     EventualityConsultationService,
     EventualityConsultationLifecycleService,
     ConsultationFairnessService,
@@ -99,6 +101,7 @@ import { NursingModule } from '../nursing/nursing.module';
   exports: [
     EventualitiesService,
     EventualityHospitalizationService,
+    EventualityBookingService,
     EventualityConsultationService,
     EventualityConsultationLifecycleService,
     ConsultationFairnessService,

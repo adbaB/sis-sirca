@@ -1,8 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import type { JwtPayload } from '../../auth/guards/auth.guard';
 import { CurrentUser, RequirePermissions } from '../../auth/decorators';
+import { EventualityBookingService } from '../services/eventuality-booking.service';
 import { EventualityConsultationLifecycleService } from '../services/eventuality-consultation-lifecycle.service';
-import { EventualityConsultationService } from '../services/eventuality-consultation.service';
 import {
   CancelConsultationDto,
   FindDoctorConsultationsCalendarDto,
@@ -13,14 +13,14 @@ import {
 @Controller('eventualities')
 export class EventualityConsultationController {
   constructor(
-    private readonly consultationService: EventualityConsultationService,
+    private readonly bookingService: EventualityBookingService,
     private readonly lifecycleService: EventualityConsultationLifecycleService,
   ) {}
 
   @Post('consultations')
   @RequirePermissions('create:eventualities', 'create:advisor-payments')
   async scheduleConsultation(@Body() dto: ScheduleConsultationDto) {
-    return this.consultationService.scheduleConsultation(dto);
+    return this.bookingService.scheduleConsultationWithOptionalStudies(dto);
   }
 
   @Patch('consultations/:id/reschedule')

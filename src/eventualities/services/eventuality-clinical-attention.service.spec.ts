@@ -5,7 +5,11 @@ import {
   InvalidDomainOperationException,
   UnauthorizedDomainException,
 } from '../../common/exceptions/domain-exceptions';
+import { ContractPerson } from '../../contracts/entities/contract-person.entity';
+import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
 import { Doctor } from '../../doctors/entities/doctor.entity';
+import { MedicalService } from '../../plans/entities/medical-service.entity';
+import { PlanService } from '../../plans/entities/plan-service.entity';
 import { User } from '../../users/entities/user.entity';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { EventualityExtractionDetail } from '../entities/eventuality-extraction-detail.entity';
@@ -480,5 +484,73 @@ describe('EventualityClinicalAttentionService', () => {
       'doc-1',
       'user-doc',
     );
+  });
+
+  it('saveApsConsultation with completeConsultation assigns doctor.defaultMedicalServiceId only when COVERED and closes without blocking otherwise', async () => {
+    const setupApsClose = (planService: unknown) => {
+      const evt = {
+        id: 'evt-aps-close',
+        type: EventualityType.APS,
+        status: EventualityStatus.DOCTOR_QUEUE,
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        doctorId: 'doc-1',
+        medicalServiceId: null,
+      } as Eventuality;
+
+      repos.set(Eventuality, {
+        findOne: vi.fn().mockResolvedValue(evt),
+        save: vi.fn(async (d) => d),
+      });
+      repos.set(User, {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'user-doc',
+          doctorId: 'doc-1',
+          doctor: { isMedicalAuditor: false },
+          role: { permissions: [{ name: 'attend:aps' }] },
+        }),
+      });
+      repos.set(Doctor, {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'doc-1',
+          firstName: 'Ana',
+          lastName: 'Roa',
+          defaultMedicalServiceId: 'srv-aps-default',
+        }),
+      });
+      repos.set(EventualityMedicalReport, {
+        findOne: vi.fn().mockResolvedValue(null),
+        create: vi.fn((d) => d),
+        save: vi.fn(async (d) => d),
+      });
+      repos.set(ContractPerson, {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'cp-1',
+          affiliationDate: new Date('2025-01-01'),
+          plan: { id: 'plan-1', name: 'Oro' },
+          contract: { id: 'c-1', affiliationDate: new Date('2025-01-01') },
+        }),
+      });
+      repos.set(MedicalService, {
+        findOne: vi.fn().mockResolvedValue({
+          id: 'srv-aps-default',
+          name: 'Consulta APS',
+          categoryId: 'cat-1',
+        }),
+      });
+      repos.set(PlanService, { findOne: vi.fn().mockResolvedValue(planService) });
+      repos.set(ContractPersonExclusion, { find: vi.fn().mockResolvedValue([]) });
+      return evt;
+    };
+
+    const evtCovered = setupApsClose({ waitingPeriodDays: 0 });
+    await service.saveApsConsultation('evt-aps-close', { completeConsultation: true }, 'user-doc');
+    expect(evtCovered.status).toBe(EventualityStatus.WAITING_INVOICE);
+    expect(evtCovered.medicalServiceId).toBe('srv-aps-default');
+
+    const evtOutOfPlan = setupApsClose(null);
+    await service.saveApsConsultation('evt-aps-close', { completeConsultation: true }, 'user-doc');
+    expect(evtOutOfPlan.status).toBe(EventualityStatus.WAITING_INVOICE);
+    expect(evtOutOfPlan.medicalServiceId).toBeNull();
   });
 });

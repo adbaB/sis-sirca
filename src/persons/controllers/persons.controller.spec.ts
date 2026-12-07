@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { MedicalServiceType } from '../../plans/enums/medical-service-type.enum';
 import { CreatePersonDto } from '../dto/create-person.dto';
+import { QueryPersonBenefitsDto } from '../dto/query-person-benefits.dto';
 import { Person, TypeIdentityCard } from '../entities/person.entity';
 import { PersonBenefitsResponseDto } from '../dto/person-benefits-response.dto';
 import { PersonBenefitsService } from '../services/person-benefits.service';
@@ -142,14 +146,35 @@ describe('PersonsController', () => {
       expect(result).toEqual(mockBenefits);
     });
 
-    it('should forward optional contractPersonId query parameter when provided', async () => {
+    it('should forward optional query parameters when provided', async () => {
       const mockBenefits = { services: [] } as unknown as PersonBenefitsResponseDto;
       jest.spyOn(benefitsService, 'getPersonBenefits').mockResolvedValue(mockBenefits);
 
-      const result = await controller.getPersonBenefits('1', 'cp-123');
+      const query = {
+        contractPersonId: 'cp-123',
+        search: 'hem',
+        serviceType: MedicalServiceType.LABORATORIO,
+      };
+      const result = await controller.getPersonBenefits('1', query);
 
-      expect(benefitsService.getPersonBenefits).toHaveBeenCalledWith('1', 'cp-123');
+      expect(benefitsService.getPersonBenefits).toHaveBeenCalledWith('1', query);
       expect(result).toEqual(mockBenefits);
+    });
+
+    it('should normalize blank QueryPersonBenefitsDto fields to undefined without validation errors', async () => {
+      const dto = plainToInstance(QueryPersonBenefitsDto, {
+        contractPersonId: '',
+        search: '   ',
+        serviceType: ' ',
+        categoryId: '',
+      });
+
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+      expect(dto.contractPersonId).toBeUndefined();
+      expect(dto.search).toBeUndefined();
+      expect(dto.serviceType).toBeUndefined();
+      expect(dto.categoryId).toBeUndefined();
     });
   });
 });

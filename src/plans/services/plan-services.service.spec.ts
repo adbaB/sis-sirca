@@ -14,6 +14,7 @@ import { MedicalService } from '../entities/medical-service.entity';
 import { PlanService, PlanServiceLimitType } from '../entities/plan-service.entity';
 import { Plan, PlanStatus } from '../entities/plan.entity';
 import { ServiceCategory } from '../entities/service-category.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 import { GroupedCategoryServices, PlanServicesService } from './plan-services.service';
 
 describe('PlanServicesService', () => {
@@ -59,6 +60,7 @@ describe('PlanServicesService', () => {
     id: 'med-uuid-1',
     code: 'MED-01',
     name: 'Consulta General',
+    serviceType: MedicalServiceType.CONSULTA,
     categoryId: 'cat-uuid-1',
     category: mockCategory,
     linkedHealthCategories: [],
@@ -476,6 +478,34 @@ describe('PlanServicesService', () => {
       expect(group.category.name).toBe('Consultas Médicas');
       expect(group.services).toHaveLength(1);
       expect(group.services[0].id).toBe('ps-uuid-1');
+    });
+
+    it('should filter plan services by search, serviceType, and categoryId', async () => {
+      const labPlanService: PlanService = {
+        ...mockPlanService,
+        id: 'ps-uuid-2',
+        medicalServiceId: 'med-uuid-2',
+        medicalService: {
+          ...mockMedicalService,
+          id: 'med-uuid-2',
+          code: 'LAB-01',
+          name: 'Hematología',
+          serviceType: MedicalServiceType.LABORATORIO,
+          categoryId: 'cat-uuid-2',
+          category: { ...mockCategory, id: 'cat-uuid-2', name: 'Laboratorio' },
+        },
+      };
+      planRepo.findOne.mockResolvedValue(mockPlan);
+      planServiceRepo.find.mockResolvedValue([mockPlanService, labPlanService]);
+
+      const result = (await service.findByPlan('plan-uuid-1', false, {
+        search: 'hemato',
+        serviceType: MedicalServiceType.LABORATORIO,
+        categoryId: 'cat-uuid-2',
+      })) as PlanService[];
+
+      expect(result).toHaveLength(1);
+      expect(result[0].id).toBe('ps-uuid-2');
     });
   });
 

@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataSource } from 'typeorm';
-import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
+import {
+  EntityNotFoundException,
+  InvalidDomainOperationException,
+} from '../../common/exceptions/domain-exceptions';
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
+import { Doctor } from '../../doctors/entities/doctor.entity';
 import { MedicalService } from '../../plans/entities/medical-service.entity';
 import { PlanService } from '../../plans/entities/plan-service.entity';
 import { Person } from '../../persons/entities/person.entity';
@@ -326,5 +330,203 @@ describe('EventualityStudyService', () => {
     await expect(
       service.createFromRequests({ requestIds: ['req-1'], type: EventualityType.STUDY }),
     ).rejects.toThrow('período de carencia');
+  });
+
+  it('createGeneralEventuality rejects STUDY without medicalServiceId/medicalServiceIds even when doctorId has defaultMedicalServiceId', async () => {
+    repos.set(Person, { findOne: vi.fn().mockResolvedValue({ id: 'person-1' }) });
+    repos.set(ContractPerson, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'cp-1',
+        affiliationDate: new Date('2025-01-01'),
+        contract: { id: 'c-1', status: ContractStatus.ACTIVE },
+        plan: { id: 'plan-1', name: 'Oro' },
+      }),
+    });
+    repos.set(Doctor, {
+      findOne: vi.fn().mockResolvedValue({ id: 'doc-1', defaultMedicalServiceId: 'srv-doc' }),
+    });
+
+    await expect(
+      service.createGeneralEventuality({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        type: EventualityType.STUDY,
+        doctorId: 'doc-1',
+      }),
+    ).rejects.toThrow(InvalidDomainOperationException);
+  });
+
+  it('createFromRequests rejects free-text STUDY when no medicalServiceId(s) provided and preloads multiple medicalServiceIds when provided', async () => {
+    const freeReq = {
+      id: 'req-free',
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      eventualityId: 'evt-aps',
+      requestType: ServiceRequestType.LABORATORY,
+      status: ServiceRequestStatus.PENDING,
+      medicalServiceId: null,
+      serviceName: 'Examen libre',
+    };
+
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([freeReq]),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(Person, { findOne: vi.fn().mockResolvedValue({ id: 'person-1' }) });
+    repos.set(ContractPerson, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'cp-1',
+        affiliationDate: new Date('2025-01-01'),
+        contract: { id: 'c-1', status: ContractStatus.ACTIVE },
+        plan: { id: 'plan-1', name: 'Oro', profitFactor: 2.0 },
+      }),
+    });
+
+    await expect(
+      service.createFromRequests({ requestIds: ['req-free'], type: EventualityType.STUDY }),
+    ).rejects.toThrow(InvalidDomainOperationException);
+
+    repos.set(MedicalService, {
+      findOne: vi.fn().mockImplementation(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        name: where.id === 'srv-1' ? 'Perfil 20' : 'Eco Abdominal',
+        categoryId: 'cat-1',
+        cost: where.id === 'srv-1' ? 20 : 30,
+        salePrice: 0,
+      })),
+    });
+    repos.set(PlanService, { findOne: vi.fn().mockResolvedValue({ waitingPeriodDays: 0 }) });
+    repos.set(ContractPersonExclusion, { find: vi.fn().mockResolvedValue([]) });
+    const detailSave = vi.fn(async (d) => d);
+    repos.set(EventualityExtractionDetail, {
+      create: vi.fn((d) => d),
+      save: detailSave,
+    });
+
+    const child = await service.createFromRequests({
+      requestIds: ['req-free'],
+      type: EventualityType.STUDY,
+      medicalServiceIds: ['srv-1', 'srv-2'],
+    });
+
+    expect(child.totalCost).toBe(50);
+    expect(detailSave).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ medicalServiceId: 'srv-1', itemName: 'Examen libre' }),
+        expect.objectContaining({ medicalServiceId: 'srv-2', itemName: 'Eco Abdominal' }),
+      ]),
+    );
+  });
+
+  it('createStudyLinkedToConsultation validates deduplicated requests existence and ownership, then creates child STUDY', async () => {
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'req-1',
+          personId: 'person-1',
+          contractPersonId: 'cp-1',
+          requestType: ServiceRequestType.LABORATORY,
+          status: ServiceRequestStatus.PENDING,
+          medicalServiceId: 'srv-1',
+          serviceName: 'Perfil 20',
+        },
+      ]),
+      save: vi.fn(async (d) => d),
+    });
+
+    // Missing request -> EntityNotFoundException
+    await expect(
+      service.createStudyLinkedToConsultation({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        parentEventualityId: 'cons-1',
+        serviceRequestIds: ['req-1', 'req-missing'],
+      }),
+    ).rejects.toThrow(EntityNotFoundException);
+
+    // Mismatched patient ownership -> InvalidDomainOperationException
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'req-other',
+          personId: 'person-other',
+          contractPersonId: 'cp-other',
+          requestType: ServiceRequestType.LABORATORY,
+          status: ServiceRequestStatus.PENDING,
+          medicalServiceId: 'srv-1',
+          serviceName: 'Perfil 20',
+        },
+      ]),
+    });
+    await expect(
+      service.createStudyLinkedToConsultation({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        parentEventualityId: 'cons-1',
+        serviceRequestIds: ['req-other'],
+      }),
+    ).rejects.toThrow(InvalidDomainOperationException);
+
+    // Valid linked study with deduplicated serviceRequestIds and extra medicalServiceIds
+    const validReqs = [
+      {
+        id: 'req-1',
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        requestType: ServiceRequestType.LABORATORY,
+        status: ServiceRequestStatus.PENDING,
+        medicalServiceId: 'srv-1',
+        serviceName: 'Perfil 20',
+      },
+    ];
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue(validReqs),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(Person, { findOne: vi.fn().mockResolvedValue({ id: 'person-1' }) });
+    repos.set(ContractPerson, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'cp-1',
+        affiliationDate: new Date('2025-01-01'),
+        contract: { id: 'c-1', status: ContractStatus.ACTIVE, isInternalStaff: false },
+        plan: { id: 'plan-1', name: 'Oro', profitFactor: 2.0 },
+      }),
+    });
+    repos.set(MedicalService, {
+      findOne: vi.fn().mockImplementation(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        name: where.id === 'srv-1' ? 'Perfil 20' : 'Eco Abdominal',
+        categoryId: 'cat-1',
+        cost: 20,
+        salePrice: 40,
+      })),
+    });
+    repos.set(PlanService, { findOne: vi.fn().mockResolvedValue({ waitingPeriodDays: 0 }) });
+    repos.set(ContractPersonExclusion, { find: vi.fn().mockResolvedValue([]) });
+    const detailSave = vi.fn(async (d) => d);
+    repos.set(EventualityExtractionDetail, {
+      create: vi.fn((d) => d),
+      save: detailSave,
+    });
+
+    const childStudy = await service.createStudyLinkedToConsultation({
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      parentEventualityId: 'cons-1',
+      serviceRequestIds: ['req-1', 'req-1'],
+      medicalServiceIds: ['srv-2'],
+      clinicName: 'Lab Central',
+    });
+
+    expect(childStudy.type).toBe(EventualityType.STUDY);
+    expect(childStudy.parentEventualityId).toBe('cons-1');
+    expect(childStudy.clinicName).toBe('Lab Central');
+    expect(validReqs[0].status).toBe(ServiceRequestStatus.CONVERTED);
+    expect(detailSave).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ medicalServiceId: 'srv-1', itemName: 'Perfil 20' }),
+        expect.objectContaining({ medicalServiceId: 'srv-2', itemName: 'Eco Abdominal' }),
+      ]),
+    );
   });
 });

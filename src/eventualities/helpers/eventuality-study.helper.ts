@@ -47,29 +47,56 @@ export function validatePendingRequestsGroup(
   }
 }
 
+function buildSpecFromService(
+  srv: MedicalService | null,
+  itemName: string,
+  appliedFactor: number,
+  explicitServiceId?: string | null,
+): StudyPreloadSpec {
+  const cost = srv && Number(srv.cost) > 0 ? Number(srv.cost) : 0;
+  const salePrice =
+    srv && Number(srv.salePrice) > 0
+      ? Number(srv.salePrice)
+      : Number((cost * appliedFactor).toFixed(2));
+  return {
+    medicalServiceId: srv?.id ?? explicitServiceId ?? null,
+    itemName,
+    cost,
+    salePrice,
+  };
+}
+
 export function buildStudyPreloadSpecs(
   requests: readonly EventualityServiceRequest[],
   srvById: ReadonlyMap<string, MedicalService>,
-  fallbackSrv: MedicalService | null,
+  validatedServices: readonly MedicalService[],
   appliedFactor: number,
 ): StudyPreloadSpec[] {
-  return requests.map((req) => {
+  const fallbackSrv = validatedServices[0] ?? null;
+  const includedSrvIds = new Set<string>();
+  const specs: StudyPreloadSpec[] = [];
+
+  for (const req of requests) {
     const srv =
       (req.medicalServiceId ? srvById.get(req.medicalServiceId) : undefined) ??
       req.medicalService ??
       fallbackSrv;
-    const cost = srv && Number(srv.cost) > 0 ? Number(srv.cost) : 0;
-    const salePrice =
-      srv && Number(srv.salePrice) > 0
-        ? Number(srv.salePrice)
-        : Number((cost * appliedFactor).toFixed(2));
-    return {
-      medicalServiceId: srv?.id ?? req.medicalServiceId ?? null,
-      itemName: req.serviceName,
-      cost,
-      salePrice,
-    };
-  });
+    const resolvedId = srv?.id ?? req.medicalServiceId ?? null;
+    if (resolvedId) {
+      includedSrvIds.add(resolvedId);
+    }
+    specs.push(buildSpecFromService(srv, req.serviceName, appliedFactor, req.medicalServiceId));
+  }
+
+  for (const srv of validatedServices) {
+    if (includedSrvIds.has(srv.id)) {
+      continue;
+    }
+    includedSrvIds.add(srv.id);
+    specs.push(buildSpecFromService(srv, srv.name, appliedFactor, srv.id));
+  }
+
+  return specs;
 }
 
 export function buildGeneralHospitalizationDto(

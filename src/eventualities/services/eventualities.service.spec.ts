@@ -1122,6 +1122,29 @@ describe('EventualitiesService - Emergencias', () => {
       });
     }
 
+    it('createAps without dto.medicalServiceId ignores doctor.defaultMedicalServiceId and admits with null service and zero cost', async () => {
+      setupEligibilityTx({
+        doctor: { id: 'doc-1', defaultMedicalServiceId: 'srv-out-of-plan' },
+        medicalService: {
+          id: 'srv-out-of-plan',
+          name: 'Servicio No Cubierto',
+          categoryId: 'cat-1',
+          cost: 40,
+        },
+        planService: null,
+      });
+
+      const created = await service.createAps({
+        personId: 'person-1',
+        contractPersonId: 'cp-1',
+        doctorId: 'doc-1',
+      });
+
+      expect(created.status).toBe(EventualityStatus.DOCTOR_QUEUE);
+      expect(created.medicalServiceId).toBeNull();
+      expect(created.totalCost).toBe(0);
+    });
+
     it('createAps rejects excluded service from dto.medicalServiceId', async () => {
       setupEligibilityTx({
         medicalService: { id: 'srv-1', name: 'Consulta APS', categoryId: 'cat-1', cost: 20 },

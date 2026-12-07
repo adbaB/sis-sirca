@@ -13,6 +13,7 @@ import { MedicalService } from '../entities/medical-service.entity';
 import { PlanStatus } from '../entities/plan.entity';
 import { PlanService } from '../entities/plan-service.entity';
 import { ServiceCategory } from '../entities/service-category.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 import { MedicalServicesService } from './medical-services.service';
 
 describe('MedicalServicesService', () => {
@@ -37,6 +38,7 @@ describe('MedicalServicesService', () => {
     code: 'MED-01',
     name: 'Electrocardiograma de Reposo',
     description: 'Examen de actividad cardiaca',
+    serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
     categoryId: 'cat-uuid-1',
     category: mockCategory,
     linkedHealthCategories: [HealthCategory.CARDIOVASCULAR],
@@ -123,10 +125,15 @@ describe('MedicalServicesService', () => {
         where: { code: dto.code },
       });
       expect(medicalServiceRepo.create).toHaveBeenCalledWith({
-        ...dto,
+        code: dto.code,
+        name: dto.name,
+        description: dto.description,
+        serviceType: MedicalServiceType.OTRO,
+        categoryId: dto.categoryId,
         cost: 0,
         salePrice: null,
         linkedHealthCategories: [HealthCategory.CARDIOVASCULAR],
+        isActive: true,
       });
       expect(medicalServiceRepo.save).toHaveBeenCalledWith(mockMedicalService);
       expect(result).toEqual(mockMedicalService);
@@ -161,7 +168,7 @@ describe('MedicalServicesService', () => {
   });
 
   describe('findAll', () => {
-    it('should return active medical services with category relation', async () => {
+    it('should return active medical services with category relation when no filters are given', async () => {
       medicalServiceRepo.find.mockResolvedValue([mockMedicalService]);
 
       const result = await service.findAll();
@@ -169,6 +176,31 @@ describe('MedicalServicesService', () => {
       expect(medicalServiceRepo.find).toHaveBeenCalledWith({
         relations: { category: true },
         order: { name: 'ASC' },
+      });
+      expect(result).toEqual([mockMedicalService]);
+    });
+
+    it('should filter medical services using QueryBuilder when query filters are provided', async () => {
+      const result = await service.findAll({
+        search: 'electro',
+        serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
+        categoryId: 'cat-uuid-1',
+        isActive: true,
+      });
+
+      expect(medicalServiceRepo.createQueryBuilder).toHaveBeenCalledWith('ms');
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith(
+        '(ms.name ILIKE :q OR ms.code ILIKE :q)',
+        { q: '%electro%' },
+      );
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('ms.serviceType = :serviceType', {
+        serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
+      });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('ms.categoryId = :categoryId', {
+        categoryId: 'cat-uuid-1',
+      });
+      expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('ms.isActive = :isActive', {
+        isActive: true,
       });
       expect(result).toEqual([mockMedicalService]);
     });

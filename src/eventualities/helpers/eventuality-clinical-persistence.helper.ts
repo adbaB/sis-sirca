@@ -16,6 +16,7 @@ import {
   ServiceRequestStatus,
 } from '../entities/eventuality-service-request.entity';
 import { EventualityTreatmentItem } from '../entities/eventuality-treatment-item.entity';
+import { tryAssignApsDefaultServiceOnClose } from './aps-default-service.helper';
 import { assertDoctorClinicalAccess } from './consultation-ownership.helper';
 import {
   filterNewPendingServiceRequests,
@@ -157,6 +158,7 @@ export async function applyConsultationOutcomeInTx(
     eventuality.status = EventualityStatus.WAITING_INVOICE;
     eventuality.dischargeDate = new Date();
     if (doctor) eventuality.doctorId = doctor.id;
+    await tryAssignApsDefaultServiceOnClose(em, eventuality, doctor);
     await em.getRepository(Eventuality).save(eventuality);
   } else if (doctor && !eventuality.doctorId) {
     eventuality.doctorId = doctor.id;

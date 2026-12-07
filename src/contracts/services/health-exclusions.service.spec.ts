@@ -11,6 +11,7 @@ import { PlanServicesService } from '../../plans/services/plan-services.service'
 import { MedicalService } from '../../plans/entities/medical-service.entity';
 import { PlanService } from '../../plans/entities/plan-service.entity';
 import { ServiceCategory } from '../../plans/entities/service-category.entity';
+import { MedicalServiceType } from '../../plans/enums/medical-service-type.enum';
 import { InvalidDomainOperationException } from '../../common/exceptions';
 
 describe('HealthExclusionsService', () => {
@@ -27,6 +28,7 @@ describe('HealthExclusionsService', () => {
     id: 'ms-uuid-1',
     code: 'ECG-001',
     name: 'Electrocardiograma',
+    serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
     categoryId: 'cat-uuid-1',
     category: { id: 'cat-uuid-1', code: 'CARD', name: 'Cardiología' } as ServiceCategory,
     linkedHealthCategories: [HealthCategory.CARDIOVASCULAR],
@@ -42,6 +44,7 @@ describe('HealthExclusionsService', () => {
     id: 'ms-uuid-2',
     code: 'GLUC-001',
     name: 'Glicemia en ayunas',
+    serviceType: MedicalServiceType.LABORATORIO,
     categoryId: 'cat-uuid-2',
     category: { id: 'cat-uuid-2', code: 'LAB', name: 'Laboratorio' } as ServiceCategory,
     linkedHealthCategories: [HealthCategory.CARDIOVASCULAR, HealthCategory.ENDOCRINA],

@@ -1,12 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { EventualityBookingService } from '../services/eventuality-booking.service';
 import { EventualityConsultationLifecycleService } from '../services/eventuality-consultation-lifecycle.service';
-import { EventualityConsultationService } from '../services/eventuality-consultation.service';
 import { EventualityConsultationController } from './eventuality-consultation.controller';
 
 describe('EventualityConsultationController', () => {
   let controller: EventualityConsultationController;
-  let consultationService: { scheduleConsultation: ReturnType<typeof vi.fn> };
+  let bookingService: { scheduleConsultationWithOptionalStudies: ReturnType<typeof vi.fn> };
   let lifecycleService: {
     rescheduleConsultation: ReturnType<typeof vi.fn>;
     cancelConsultation: ReturnType<typeof vi.fn>;
@@ -14,7 +14,7 @@ describe('EventualityConsultationController', () => {
   };
 
   beforeEach(async () => {
-    consultationService = { scheduleConsultation: vi.fn() };
+    bookingService = { scheduleConsultationWithOptionalStudies: vi.fn() };
     lifecycleService = {
       rescheduleConsultation: vi.fn(),
       cancelConsultation: vi.fn(),
@@ -24,7 +24,7 @@ describe('EventualityConsultationController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [EventualityConsultationController],
       providers: [
-        { provide: EventualityConsultationService, useValue: consultationService },
+        { provide: EventualityBookingService, useValue: bookingService },
         { provide: EventualityConsultationLifecycleService, useValue: lifecycleService },
       ],
     }).compile();
@@ -32,19 +32,19 @@ describe('EventualityConsultationController', () => {
     controller = module.get<EventualityConsultationController>(EventualityConsultationController);
   });
 
-  it('delegates scheduleConsultation to EventualityConsultationService', async () => {
+  it('delegates scheduleConsultation to EventualityBookingService', async () => {
     const dto = {
       personId: 'p-1',
       contractPersonId: 'cp-1',
       doctorId: 'doc-1',
       scheduledAt: '2026-11-30T08:00:00-04:00',
     };
-    consultationService.scheduleConsultation.mockResolvedValue({ id: 'evt-1' });
+    bookingService.scheduleConsultationWithOptionalStudies.mockResolvedValue({ id: 'evt-1' });
 
     const res = await controller.scheduleConsultation(dto);
 
     expect(res).toEqual({ id: 'evt-1' });
-    expect(consultationService.scheduleConsultation).toHaveBeenCalledWith(dto);
+    expect(bookingService.scheduleConsultationWithOptionalStudies).toHaveBeenCalledWith(dto);
   });
 
   it('delegates reschedule, cancel and calendar to EventualityConsultationLifecycleService', async () => {

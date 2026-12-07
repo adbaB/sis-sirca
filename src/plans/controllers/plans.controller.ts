@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Res,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import { RequirePermissions } from '../../auth/decorators';
 import { BatchCreatePlanServicesDto } from '../dto/batch-create-plan-services.dto';
@@ -35,13 +46,13 @@ export class PlansController {
 
   @Get(':id')
   @RequirePermissions('read:plans', 'create:contracts')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.plansService.findOne(id);
   }
 
   @Get(':id/pdf')
   @RequirePermissions('read:plans', 'create:contracts')
-  async downloadPdf(@Param('id') id: string, @Res() res: Response): Promise<void> {
+  async downloadPdf(@Param('id', ParseUUIDPipe) id: string, @Res() res: Response): Promise<void> {
     const { pdfBuffer, filename } = await this.planPdfService.generatePlanPdf(id);
     res.set({
       'Content-Type': 'application/pdf',
@@ -53,45 +64,62 @@ export class PlansController {
 
   @Patch(':id')
   @RequirePermissions('update:plans')
-  update(@Param('id') id: string, @Body() updatePlanDto: UpdatePlanDto) {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() updatePlanDto: UpdatePlanDto) {
     return this.plansService.update(id, updatePlanDto);
   }
 
   @Delete(':id')
   @RequirePermissions('delete:plans')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.plansService.remove(id);
   }
 
   @Post(':id/services/batch')
   @RequirePermissions('update:plans')
-  createServicesBatch(@Param('id') id: string, @Body() batchDto: BatchCreatePlanServicesDto) {
+  createServicesBatch(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() batchDto: BatchCreatePlanServicesDto,
+  ) {
     return this.planServicesService.createBatch(id, batchDto);
   }
 
   @Post(':id/services')
   @RequirePermissions('update:plans')
-  createService(@Param('id') id: string, @Body() createPlanServiceDto: CreatePlanServiceDto) {
+  createService(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() createPlanServiceDto: CreatePlanServiceDto,
+  ) {
     return this.planServicesService.create(id, createPlanServiceDto);
   }
 
   @Get(':id/services')
   @RequirePermissions('read:plans', 'create:contracts')
-  findServices(@Param('id') id: string, @Query() query: QueryPlanServicesDto) {
-    return this.planServicesService.findByPlan(id, query.grouped);
+  findServices(@Param('id', ParseUUIDPipe) id: string, @Query() query: QueryPlanServicesDto) {
+    const hasFilters = Boolean(query.search || query.serviceType || query.categoryId);
+    if (!hasFilters) {
+      return this.planServicesService.findByPlan(id, query.grouped);
+    }
+    return this.planServicesService.findByPlan(id, query.grouped, {
+      search: query.search,
+      serviceType: query.serviceType,
+      categoryId: query.categoryId,
+    });
   }
 
   @Get(':id/services/:planServiceId')
   @RequirePermissions('read:plans', 'create:contracts')
-  findService(@Param('id') id: string, @Param('planServiceId') planServiceId: string) {
+  findService(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('planServiceId', ParseUUIDPipe) planServiceId: string,
+  ) {
     return this.planServicesService.findOne(id, planServiceId);
   }
 
   @Patch(':id/services/:planServiceId')
   @RequirePermissions('update:plans')
   updateService(
-    @Param('id') id: string,
-    @Param('planServiceId') planServiceId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('planServiceId', ParseUUIDPipe) planServiceId: string,
     @Body() updateDto: UpdatePlanServiceDto,
   ) {
     return this.planServicesService.update(id, planServiceId, updateDto);
@@ -99,13 +127,19 @@ export class PlansController {
 
   @Delete(':id/services/:planServiceId')
   @RequirePermissions('update:plans')
-  removeService(@Param('id') id: string, @Param('planServiceId') planServiceId: string) {
+  removeService(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('planServiceId', ParseUUIDPipe) planServiceId: string,
+  ) {
     return this.planServicesService.remove(id, planServiceId);
   }
 
   @Post(':id/clone-services-from/:sourcePlanId')
   @RequirePermissions('update:plans')
-  cloneServices(@Param('id') id: string, @Param('sourcePlanId') sourcePlanId: string) {
+  cloneServices(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('sourcePlanId', ParseUUIDPipe) sourcePlanId: string,
+  ) {
     return this.planCloningService.cloneServices(id, sourcePlanId);
   }
 }

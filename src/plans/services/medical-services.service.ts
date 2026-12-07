@@ -8,11 +8,13 @@ import {
 } from '../../common/exceptions';
 import { HealthCategory } from '../../contracts/entities/health-declaration.entity';
 import { CreateMedicalServiceDto } from '../dto/create-medical-service.dto';
+import { QueryMedicalServicesDto } from '../dto/query-medical-services.dto';
 import { UpdateMedicalServiceDto } from '../dto/update-medical-service.dto';
 import { MedicalService } from '../entities/medical-service.entity';
 import { PlanStatus } from '../entities/plan.entity';
 import { PlanService } from '../entities/plan-service.entity';
 import { ServiceCategory } from '../entities/service-category.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 
 @Injectable()
 export class MedicalServicesService {
@@ -43,20 +45,50 @@ export class MedicalServicesService {
     }
 
     const medicalService = this.medicalServiceRepository.create({
-      ...createMedicalServiceDto,
+      code: createMedicalServiceDto.code,
+      name: createMedicalServiceDto.name,
+      description: createMedicalServiceDto.description,
+      serviceType: createMedicalServiceDto.serviceType ?? MedicalServiceType.OTRO,
+      categoryId: createMedicalServiceDto.categoryId,
       cost: createMedicalServiceDto.cost ?? 0,
       salePrice: createMedicalServiceDto.salePrice ?? null,
       linkedHealthCategories: createMedicalServiceDto.linkedHealthCategories ?? [],
+      isActive: createMedicalServiceDto.isActive ?? true,
     });
 
     return this.medicalServiceRepository.save(medicalService);
   }
 
-  async findAll(): Promise<MedicalService[]> {
-    return this.medicalServiceRepository.find({
-      relations: { category: true },
-      order: { name: 'ASC' },
-    });
+  async findAll(query?: QueryMedicalServicesDto): Promise<MedicalService[]> {
+    const hasFilters = Boolean(
+      query?.search || query?.serviceType || query?.categoryId || query?.isActive !== undefined,
+    );
+
+    if (!hasFilters) {
+      return this.medicalServiceRepository.find({
+        relations: { category: true },
+        order: { name: 'ASC' },
+      });
+    }
+
+    const qb = this.medicalServiceRepository
+      .createQueryBuilder('ms')
+      .leftJoinAndSelect('ms.category', 'category');
+
+    if (query?.search) {
+      qb.andWhere('(ms.name ILIKE :q OR ms.code ILIKE :q)', { q: `%${query.search}%` });
+    }
+    if (query?.serviceType) {
+      qb.andWhere('ms.serviceType = :serviceType', { serviceType: query.serviceType });
+    }
+    if (query?.categoryId) {
+      qb.andWhere('ms.categoryId = :categoryId', { categoryId: query.categoryId });
+    }
+    if (query?.isActive !== undefined) {
+      qb.andWhere('ms.isActive = :isActive', { isActive: query.isActive });
+    }
+
+    return qb.orderBy('ms.name', 'ASC').getMany();
   }
 
   async findOne(id: string): Promise<MedicalService> {
@@ -105,8 +137,32 @@ export class MedicalServicesService {
       }
     }
 
-    const updated = Object.assign(service, updateMedicalServiceDto);
-    return this.medicalServiceRepository.save(updated);
+    if (updateMedicalServiceDto.code !== undefined) {
+      service.code = updateMedicalServiceDto.code;
+    }
+    if (updateMedicalServiceDto.name !== undefined) {
+      service.name = updateMedicalServiceDto.name;
+    }
+    if (updateMedicalServiceDto.description !== undefined) {
+      service.description = updateMedicalServiceDto.description;
+    }
+    if (updateMedicalServiceDto.serviceType !== undefined) {
+      service.serviceType = updateMedicalServiceDto.serviceType;
+    }
+    if (updateMedicalServiceDto.linkedHealthCategories !== undefined) {
+      service.linkedHealthCategories = updateMedicalServiceDto.linkedHealthCategories;
+    }
+    if (updateMedicalServiceDto.cost !== undefined) {
+      service.cost = updateMedicalServiceDto.cost;
+    }
+    if (updateMedicalServiceDto.salePrice !== undefined) {
+      service.salePrice = updateMedicalServiceDto.salePrice;
+    }
+    if (updateMedicalServiceDto.isActive !== undefined) {
+      service.isActive = updateMedicalServiceDto.isActive;
+    }
+
+    return this.medicalServiceRepository.save(service);
   }
 
   async remove(id: string): Promise<MedicalService> {
