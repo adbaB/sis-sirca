@@ -111,6 +111,7 @@ export class ProjectionReportService {
       LEFT JOIN portfolios pf ON c.portfolio_id = pf.id AND pf.deleted_at IS NULL
       LEFT JOIN advisors adv ON c.advisor_id = adv.id AND adv.deleted_at IS NULL
       WHERE c.status IN ('ACTIVE', 'SUSPENDED')
+        AND c.is_internal_staff = false
         AND c.deleted_at IS NULL
     `;
 

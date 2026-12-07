@@ -1,9 +1,11 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { DateTime } from 'luxon';
 import { DataSource } from 'typeorm';
 import { Contract, ContractStatus } from '../entities/contract.entity';
 import { ContractSuspensionCron } from './contract-suspension.cron';
-import { getCaracasNow } from '../../common/utils/date.util';
+import * as dateUtil from '../../common/utils/date.util';
+import { CARACAS_ZONE, getCaracasNow } from '../../common/utils/date.util';
 import { InvoiceStatus } from '../../billing/invoices/entities/invoice.entity';
 
 describe('ContractSuspensionCron', () => {
@@ -108,6 +110,7 @@ describe('ContractSuspensionCron', () => {
       expect.objectContaining({
         status: ContractStatus.SUSPENDED,
         inactivationReason: expect.stringContaining('corte de pago sin saldar (Día 5)'),
+        suspendedAt: expect.any(Date),
       }),
     );
     expect(mockQueryRunner.commitTransaction).toHaveBeenCalled();
@@ -258,5 +261,61 @@ describe('ContractSuspensionCron', () => {
 
     expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
     expect(mockQueryRunner.release).toHaveBeenCalled();
+  });
+
+  it('debe filtrar isInternalStaff: false y omitir contratos de personal interno en evaluación', async () => {
+    const internalContract = {
+      ...createMockContract('c-staff', 'SIR-STAFF-001', 5),
+      isInternalStaff: true,
+    } as Contract;
+    mockContractRepository.find.mockResolvedValueOnce([internalContract]).mockResolvedValueOnce([]);
+    mockQueryRunner.manager.findOne.mockResolvedValue(internalContract);
+
+    await service.processContractSuspensions();
+
+    expect(mockContractRepository.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          status: ContractStatus.ACTIVE,
+          isInternalStaff: false,
+        }),
+      }),
+    );
+    expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+    expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
+
+  it('regresión UTC-4: no debe suspender el día 1 de mes cuando cutoffDay=1 y dueDate es YYYY-MM-01 (string o Date UTC)', async () => {
+    const day1 = DateTime.fromISO('2026-10-01T01:00:00', { zone: CARACAS_ZONE });
+    const spyNow = jest.spyOn(dateUtil, 'getCaracasNow').mockReturnValue(day1);
+
+    try {
+      const contract = createMockContract('c-utc4', 'SIR-UTC4-001', 1, 'Empresa UTC4');
+      mockContractRepository.find.mockResolvedValueOnce([contract]).mockResolvedValueOnce([]);
+      mockQueryRunner.manager.findOne.mockResolvedValue(contract);
+      mockQueryRunner.manager.find.mockResolvedValue([
+        {
+          totalAmount: 100,
+          paidAmount: 0,
+          retentionAmount: 0,
+          status: InvoiceStatus.PENDING,
+          dueDate: new Date('2026-10-01T00:00:00.000Z'),
+        },
+        {
+          totalAmount: 50,
+          paidAmount: 0,
+          retentionAmount: 0,
+          status: InvoiceStatus.PENDING,
+          dueDate: '2026-10-01',
+        },
+      ]);
+
+      await service.processContractSuspensions();
+
+      expect(mockQueryRunner.manager.update).not.toHaveBeenCalled();
+      expect(mockQueryRunner.rollbackTransaction).toHaveBeenCalled();
+    } finally {
+      spyNow.mockRestore();
+    }
   });
 });

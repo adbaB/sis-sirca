@@ -1,5 +1,6 @@
 import {
   IsDateString,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsBoolean,
@@ -13,6 +14,7 @@ import {
   IsInt,
   Matches,
 } from 'class-validator';
+import { ContractType } from '../enums/contract-type.enum';
 
 export class CreateContractDto {
   @IsOptional()
@@ -69,6 +71,15 @@ export class CreateContractDto {
   @IsOptional()
   @IsBoolean()
   excludeFromNextBilling?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  isInternalStaff?: boolean;
+
+  /** Tipo de contrato: INDIVIDUAL (por defecto) o CORPORATE (empresas). */
+  @IsOptional()
+  @IsEnum(ContractType, { message: 'El tipo de contrato debe ser INDIVIDUAL o CORPORATE.' })
+  readonly contractType?: ContractType;
 
   @IsOptional()
   @IsInt({ message: 'El día de corte debe ser un número entero' })

@@ -1,4 +1,5 @@
 import { PlanServiceLimitType } from '../../plans/entities/plan-service.entity';
+import { MedicalServiceType } from '../../plans/enums/medical-service-type.enum';
 
 export type BenefitCoverageStatus = 'COVERED' | 'WAITING_PERIOD' | 'EXCLUDED';
 
@@ -30,6 +31,7 @@ export class PersonBenefitItemDto {
   medicalServiceId: string;
   medicalServiceCode: string;
   medicalServiceName: string;
+  serviceType: MedicalServiceType;
   serviceCategoryId: string;
   serviceCategoryName: string;
   limitType: PlanServiceLimitType | string;

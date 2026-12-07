@@ -20,6 +20,7 @@ import { Contract, ContractStatus } from '../entities/contract.entity';
 import { HealthDeclaration } from '../entities/health-declaration.entity';
 import { AffiliationAction } from '../enums/affiliation-action.enum';
 import { migrateFromInactiveContracts } from '../helpers/contract-migration.helper';
+import { isBillingExemptContract } from '../helpers/staff-contract.helper';
 import { HealthExclusionsService } from './health-exclusions.service';
 
 @Injectable()
@@ -245,12 +246,14 @@ export class ContractAffiliationService {
         }),
       );
 
-      await this.invoiceService.addAffiliateInclusionLineToActiveInvoice(
-        contractId,
-        person,
-        plan,
-        manager,
-      );
+      if (!isBillingExemptContract(contract)) {
+        await this.invoiceService.addAffiliateInclusionLineToActiveInvoice(
+          contractId,
+          person,
+          plan,
+          manager,
+        );
+      }
     }
 
     // 10. Recalcular el monto mensual del contrato
@@ -315,11 +318,13 @@ export class ContractAffiliationService {
     );
 
     // 2. Billing es responsable de limpiar la línea MENSUALIDAD de la factura activa
-    await this.invoiceService.removeAffiliateLineFromActiveInvoice(
-      contractPerson.contract.id,
-      contractPerson.person.id,
-      manager,
-    );
+    if (!isBillingExemptContract(contractPerson.contract)) {
+      await this.invoiceService.removeAffiliateLineFromActiveInvoice(
+        contractPerson.contract.id,
+        contractPerson.person.id,
+        manager,
+      );
+    }
 
     // 3. Soft delete (mantiene trazabilidad)
     await cpRepo.softRemove(contractPerson);
@@ -430,6 +435,19 @@ export class ContractAffiliationService {
    * by summing the amount of all plans associated to its active AFILIADOS.
    */
   async recalculateMonthlyAmount(contractId: string, manager?: EntityManager): Promise<void> {
+    const contractRepo = manager ? manager.getRepository(Contract) : this.contractsRepository;
+    const contract =
+      typeof contractRepo.findOne === 'function'
+        ? await contractRepo.findOne({
+            where: { id: contractId },
+            select: ['id', 'isInternalStaff'],
+          })
+        : null;
+    if (isBillingExemptContract(contract)) {
+      await contractRepo.update(contractId, { monthlyAmount: 0 });
+      return;
+    }
+
     const cpRepo = manager ? manager.getRepository(ContractPerson) : this.contractPersonsRepository;
 
     const affiliates = await cpRepo.find({
@@ -559,14 +577,16 @@ export class ContractAffiliationService {
           contractPerson.person.plan = newPlan;
           await manager.getRepository(Person).update(contractPerson.person.id, { plan: newPlan });
 
-          await this.invoiceService.updatePlanLineOnActiveInvoice(
-            contractId,
-            contractPerson.person.id,
-            newPlan.id,
-            Number(newPlan.amount ?? 0),
-            newPlan.name,
-            manager,
-          );
+          if (!isBillingExemptContract(contractPerson.contract)) {
+            await this.invoiceService.updatePlanLineOnActiveInvoice(
+              contractId,
+              contractPerson.person.id,
+              newPlan.id,
+              Number(newPlan.amount ?? 0),
+              newPlan.name,
+              manager,
+            );
+          }
           planChanged = true;
         }
       }

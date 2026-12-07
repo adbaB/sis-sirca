@@ -1,6 +1,17 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { RequirePermissions } from '../../auth/decorators';
 import { CreateMedicalServiceDto } from '../dto/create-medical-service.dto';
+import { QueryMedicalServicesDto } from '../dto/query-medical-services.dto';
 import { UpdateMedicalServiceDto } from '../dto/update-medical-service.dto';
 import { MedicalServicesService } from '../services/medical-services.service';
 
@@ -16,25 +27,28 @@ export class MedicalServicesController {
 
   @Get()
   @RequirePermissions('read:plans', 'create:contracts')
-  findAll() {
-    return this.medicalServicesService.findAll();
+  findAll(@Query() query: QueryMedicalServicesDto) {
+    return this.medicalServicesService.findAll(query);
   }
 
   @Get(':id')
   @RequirePermissions('read:plans', 'create:contracts')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.medicalServicesService.findOne(id);
   }
 
   @Patch(':id')
   @RequirePermissions('update:plans')
-  update(@Param('id') id: string, @Body() updateMedicalServiceDto: UpdateMedicalServiceDto) {
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() updateMedicalServiceDto: UpdateMedicalServiceDto,
+  ) {
     return this.medicalServicesService.update(id, updateMedicalServiceDto);
   }
 
   @Delete(':id')
   @RequirePermissions('delete:plans')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.medicalServicesService.remove(id);
   }
 }

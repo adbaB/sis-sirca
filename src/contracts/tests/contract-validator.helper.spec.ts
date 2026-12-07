@@ -4,6 +4,7 @@ import { plainToInstance } from 'class-transformer';
 import { AffiliatePersonDto } from '../dto/affiliate-person.dto';
 import { RenewContractDto } from '../dto/renew-contract.dto';
 import { PersonRole } from '../entities/contract-person.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import { TypeIdentityCard } from '../../persons/entities/person.entity';
 import { validateContractAffiliates } from '../helpers/contract-validator.helper';
 
@@ -105,6 +106,129 @@ describe('validateContractAffiliates & DTO Validations', () => {
 
       expect(() => validateContractAffiliates(affiliates)).toThrow(BadRequestException);
       expect(() => validateContractAffiliates(affiliates)).toThrow(/debe tener un plan asignado/);
+    });
+
+    it('CORPORATE: passes with J/G titular having legalRepresentative, no planId, no biometrics, and >=1 AFILIADO', () => {
+      const affiliates: AffiliatePersonDto[] = [
+        {
+          typeIdentityCard: TypeIdentityCard.J,
+          identityCard: '301234567',
+          name: 'Empresa Salud C.A.',
+          role: PersonRole.TITULAR,
+          isBillingOwner: true,
+          legalRepresentative: 'María González',
+        },
+        {
+          typeIdentityCard: TypeIdentityCard.V,
+          identityCard: '18111222',
+          name: 'Empleado Uno',
+          role: PersonRole.AFILIADO,
+          planId: 'plan-uuid-1',
+          birthDate: '1990-02-10',
+          weight: 72,
+          height: 1.74,
+        },
+      ];
+
+      expect(() => validateContractAffiliates(affiliates, ContractType.CORPORATE)).not.toThrow();
+    });
+
+    it('CORPORATE: rejects when titular is not J or G', () => {
+      const affiliates: AffiliatePersonDto[] = [
+        {
+          typeIdentityCard: TypeIdentityCard.V,
+          identityCard: '12345678',
+          name: 'Persona Natural',
+          role: PersonRole.TITULAR,
+          legalRepresentative: 'María González',
+        },
+        {
+          typeIdentityCard: TypeIdentityCard.V,
+          identityCard: '18111222',
+          name: 'Empleado Uno',
+          role: PersonRole.AFILIADO,
+          planId: 'plan-uuid-1',
+          birthDate: '1990-02-10',
+          weight: 72,
+          height: 1.74,
+        },
+      ];
+
+      expect(() => validateContractAffiliates(affiliates, ContractType.CORPORATE)).toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('CORPORATE: rejects when legalRepresentative is missing or blank', () => {
+      const affiliates: AffiliatePersonDto[] = [
+        {
+          typeIdentityCard: TypeIdentityCard.G,
+          identityCard: '200012345',
+          name: 'Instituto Público',
+          role: PersonRole.TITULAR,
+          legalRepresentative: '   ',
+        },
+        {
+          typeIdentityCard: TypeIdentityCard.V,
+          identityCard: '18111222',
+          name: 'Empleado Uno',
+          role: PersonRole.AFILIADO,
+          planId: 'plan-uuid-1',
+          birthDate: '1990-02-10',
+          weight: 72,
+          height: 1.74,
+        },
+      ];
+
+      expect(() => validateContractAffiliates(affiliates, ContractType.CORPORATE)).toThrow(
+        /representante legal/i,
+      );
+    });
+
+    it('CORPORATE: rejects when corporate titular has a planId assigned', () => {
+      const affiliates: AffiliatePersonDto[] = [
+        {
+          typeIdentityCard: TypeIdentityCard.J,
+          identityCard: '301234567',
+          name: 'Empresa Salud C.A.',
+          role: PersonRole.TITULAR,
+          legalRepresentative: 'María González',
+          planId: 'plan-uuid-1',
+          birthDate: '2000-01-01',
+          weight: 70,
+          height: 1.7,
+        },
+        {
+          typeIdentityCard: TypeIdentityCard.V,
+          identityCard: '18111222',
+          name: 'Empleado Uno',
+          role: PersonRole.AFILIADO,
+          planId: 'plan-uuid-1',
+          birthDate: '1990-02-10',
+          weight: 72,
+          height: 1.74,
+        },
+      ];
+
+      expect(() => validateContractAffiliates(affiliates, ContractType.CORPORATE)).toThrow(
+        /plan asignado/i,
+      );
+    });
+
+    it('CORPORATE: rejects when there is no AFILIADO beneficiary', () => {
+      const affiliates: AffiliatePersonDto[] = [
+        {
+          typeIdentityCard: TypeIdentityCard.J,
+          identityCard: '301234567',
+          name: 'Empresa Salud C.A.',
+          role: PersonRole.TITULAR,
+          legalRepresentative: 'María González',
+        },
+      ];
+
+      expect(() => validateContractAffiliates(affiliates, ContractType.CORPORATE)).toThrow(
+        /al menos un beneficiario/i,
+      );
     });
   });
 

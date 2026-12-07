@@ -11,6 +11,7 @@ import { ContractPerson, PersonRole } from '../../contracts/entities/contract-pe
 import { Contract, ContractStatus } from '../../contracts/entities/contract.entity';
 import { PlanService, PlanServiceLimitType } from '../../plans/entities/plan-service.entity';
 import { Plan, PlanStatus } from '../../plans/entities/plan.entity';
+import { MedicalServiceType } from '../../plans/enums/medical-service-type.enum';
 import { Person, PersonStatus, TypeIdentityCard } from '../entities/person.entity';
 import { PersonBenefitsService } from './person-benefits.service';
 
@@ -266,6 +267,40 @@ describe('PersonBenefitsService', () => {
 
       const result = await service.getPersonBenefits(mockPersonId);
       expect(result).toBeDefined();
+    });
+
+    it('should select the specific ContractPerson when contractPersonId is provided', async () => {
+      personRepo.findOne.mockResolvedValue(mockPerson);
+      const cpOlder: ContractPerson = {
+        ...mockContractPerson,
+        id: 'cp-target',
+        contract: {
+          ...mockContract,
+          id: 'c-target',
+          code: 'CTR-TARGET',
+          affiliationDate: new Date('2024-01-01'),
+        } as Contract,
+      } as ContractPerson;
+      const cpNewer: ContractPerson = {
+        ...mockContractPerson,
+        id: 'cp-newer',
+        contract: {
+          ...mockContract,
+          id: 'c-newer',
+          code: 'CTR-NEWER',
+          affiliationDate: new Date('2026-06-01'),
+        } as Contract,
+      } as ContractPerson;
+
+      contractPersonRepo.find.mockResolvedValue([cpOlder, cpNewer]);
+      planServiceRepo.find.mockResolvedValue([]);
+      exclusionRepo.find.mockResolvedValue([]);
+
+      const result = await service.getPersonBenefits(mockPersonId, 'cp-target');
+      expect(result.contract.code).toBe('CTR-TARGET');
+      expect(exclusionRepo.find).toHaveBeenCalledWith({
+        where: { contractPersonId: 'cp-target' },
+      });
     });
   });
 
@@ -682,6 +717,52 @@ describe('PersonBenefitsService', () => {
       expect(result.services[0].status).toBe('WAITING_PERIOD');
       expect(result.services[0].isCovered).toBe(false);
       expect(result.services[0].remainingWaitingPeriodDays).toBeGreaterThan(0);
+    });
+
+    it('should include serviceType and apply search, serviceType, and categoryId filters', async () => {
+      personRepo.findOne.mockResolvedValue(mockPerson);
+      contractPersonRepo.find.mockResolvedValue([mockContractPerson]);
+      planServiceRepo.find.mockResolvedValue([
+        {
+          id: 'ps-cons',
+          planId: mockPlanId,
+          medicalServiceId: 'srv-cons',
+          waitingPeriodDays: 0,
+          medicalService: {
+            id: 'srv-cons',
+            code: 'CONS-01',
+            name: 'Consulta General',
+            serviceType: MedicalServiceType.CONSULTA,
+            categoryId: 'cat-cons',
+            category: { id: 'cat-cons', name: 'Consultas' },
+          },
+        } as unknown as PlanService,
+        {
+          id: 'ps-lab',
+          planId: mockPlanId,
+          medicalServiceId: 'srv-lab',
+          waitingPeriodDays: 0,
+          medicalService: {
+            id: 'srv-lab',
+            code: 'LAB-01',
+            name: 'Hematología Completa',
+            serviceType: MedicalServiceType.LABORATORIO,
+            categoryId: 'cat-lab',
+            category: { id: 'cat-lab', name: 'Laboratorio' },
+          },
+        } as unknown as PlanService,
+      ]);
+      exclusionRepo.find.mockResolvedValue([]);
+
+      const result = await service.getPersonBenefits(mockPersonId, {
+        search: 'hemato',
+        serviceType: MedicalServiceType.LABORATORIO,
+        categoryId: 'cat-lab',
+      });
+
+      expect(result.services).toHaveLength(1);
+      expect(result.services[0].medicalServiceId).toBe('srv-lab');
+      expect(result.services[0].serviceType).toBe(MedicalServiceType.LABORATORIO);
     });
   });
 });

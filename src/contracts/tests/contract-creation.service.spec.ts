@@ -11,6 +11,7 @@ import { CreateContractFullDto } from '../dto/create-contract-full.dto';
 import { AffiliationHistory } from '../entities/affiliation-history.entity';
 import { ContractPerson, PersonRole } from '../entities/contract-person.entity';
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import { HealthDeclaration } from '../entities/health-declaration.entity';
 import { ContractPersonExclusion } from '../entities/contract-person-exclusion.entity';
 import { ContractAffiliationService } from '../services/contract-affiliation.service';
@@ -32,10 +33,12 @@ describe('ContractCreationService', () => {
     id: 'contract-1',
     code: 'SIR-001-00001',
     status: ContractStatus.ACTIVE,
+    contractType: ContractType.INDIVIDUAL,
     monthlyAmount: 50,
     retentionPercentage: 0,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     affiliationDate: new Date('2026-08-01'),
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
@@ -472,6 +475,215 @@ describe('ContractCreationService', () => {
       expect(createdContractPersons).toHaveLength(2);
       expect(createdContractPersons[0].affiliationDate).toBe(mockContract.affiliationDate);
       expect(createdContractPersons[1].affiliationDate).toBe('2026-08-15');
+    });
+
+    it('should force financial defaults to 0 and skip initial invoice for internal staff contracts', async () => {
+      const staffContract = {
+        ...mockContract,
+        id: 'contract-staff-1',
+        code: 'SIR-001-00099',
+        isInternalStaff: true,
+        advisorCommission: 0,
+        retentionPercentage: 0,
+        monthlyAmount: 0,
+      };
+      const createSpy = jest.fn().mockReturnValue(staffContract);
+      const mockCounter = { key: 'contract_code', value: 98 };
+
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Advisor) return { findOne: jest.fn().mockResolvedValue(mockAdvisor) };
+        if (entity === SystemCounter) {
+          return {
+            findOne: jest.fn().mockResolvedValue(mockCounter),
+            save: jest.fn().mockResolvedValue(mockCounter),
+          };
+        }
+        if (entity === Contract) {
+          return {
+            create: createSpy,
+            save: jest.fn().mockResolvedValue(staffContract),
+            findOne: jest.fn().mockResolvedValue(staffContract),
+          };
+        }
+        if (entity === Person) {
+          return {
+            findOne: jest.fn().mockResolvedValue(null),
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue({ id: 'p-staff', name: 'Ana SIRCA' }),
+          };
+        }
+        if (entity === ContractPerson) {
+          return {
+            find: jest.fn().mockResolvedValue([]),
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockImplementation(async (val) => ({ id: 'cp-staff', ...val })),
+          };
+        }
+        if (entity === AffiliationHistory) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue(true),
+          };
+        }
+        if (entity === HealthDeclaration) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue([]),
+          };
+        }
+        return {};
+      });
+
+      const res = await service.createFull({
+        affiliationDate: '2026-08-01',
+        advisorId: 'adv-1',
+        isInternalStaff: true,
+        advisorCommission: 50,
+        retentionPercentage: 10,
+        affiliates: [
+          {
+            typeIdentityCard: TypeIdentityCard.V,
+            identityCard: '12345678',
+            name: 'Ana SIRCA',
+            role: PersonRole.TITULAR,
+            isBillingOwner: true,
+          },
+          {
+            typeIdentityCard: TypeIdentityCard.V,
+            identityCard: '87654321',
+            name: 'Ana SIRCA',
+            role: PersonRole.AFILIADO,
+            planId: 'plan-1',
+            birthDate: '1992-03-10',
+            weight: 70,
+            height: 1.7,
+          },
+        ],
+      });
+
+      expect(res.isInternalStaff).toBe(true);
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isInternalStaff: true,
+          advisorCommission: 0,
+          retentionPercentage: 0,
+          monthlyAmount: 0,
+        }),
+      );
+      expect(invoiceService.generateInvoiceForContract).not.toHaveBeenCalled();
+      expect(contractPdfService.generateAndUploadContractPdf).toHaveBeenCalledWith(
+        staffContract.id,
+      );
+    });
+
+    it('should infer CORPORATE contractType for J/G titular, force isBillingOwner=true, and skip HealthDeclaration & exclusions on corporate titular', async () => {
+      const corpContract = {
+        ...mockContract,
+        id: 'contract-corp-1',
+        code: 'SIR-001-00100',
+        contractType: ContractType.CORPORATE,
+      };
+      const createSpy = jest.fn().mockReturnValue(corpContract);
+      const cpCreateSpy = jest.fn().mockImplementation((val) => val);
+      const hdSaveSpy = jest.fn().mockResolvedValue([]);
+      const mockCounter = { key: 'contract_code', value: 99 };
+
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Advisor) return { findOne: jest.fn().mockResolvedValue(mockAdvisor) };
+        if (entity === SystemCounter) {
+          return {
+            findOne: jest.fn().mockResolvedValue(mockCounter),
+            save: jest.fn().mockResolvedValue(mockCounter),
+          };
+        }
+        if (entity === Contract) {
+          return {
+            create: createSpy,
+            save: jest.fn().mockResolvedValue(corpContract),
+            findOne: jest.fn().mockResolvedValue(corpContract),
+          };
+        }
+        if (entity === Person) {
+          return {
+            findOne: jest.fn().mockResolvedValue(null),
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockImplementation(async (p) => ({ id: `p-${p.identityCard}`, ...p })),
+          };
+        }
+        if (entity === ContractPerson) {
+          return {
+            find: jest.fn().mockResolvedValue([]),
+            create: cpCreateSpy,
+            save: jest.fn().mockImplementation(async (val) => ({ id: `cp-${val.role}`, ...val })),
+          };
+        }
+        if (entity === AffiliationHistory) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: jest.fn().mockResolvedValue(true),
+          };
+        }
+        if (entity === HealthDeclaration) {
+          return {
+            create: jest.fn().mockImplementation((val) => val),
+            save: hdSaveSpy,
+          };
+        }
+        return {};
+      });
+
+      await service.createFull({
+        affiliationDate: '2026-08-01',
+        advisorId: 'adv-1',
+        affiliates: [
+          {
+            typeIdentityCard: TypeIdentityCard.J,
+            identityCard: '301234567',
+            name: 'Empresa Salud C.A.',
+            role: PersonRole.TITULAR,
+            legalRepresentative: 'María González',
+            isBillingOwner: false,
+          },
+          {
+            typeIdentityCard: TypeIdentityCard.V,
+            identityCard: '18111222',
+            name: 'Empleado Uno',
+            role: PersonRole.AFILIADO,
+            planId: 'plan-1',
+            birthDate: '1990-02-10',
+            weight: 72,
+            height: 1.74,
+          },
+        ],
+      });
+
+      expect(createSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ contractType: ContractType.CORPORATE }),
+      );
+      expect(cpCreateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ role: PersonRole.TITULAR, isBillingOwner: true }),
+      );
+      expect(hdSaveSpy).not.toHaveBeenCalled();
+      expect(healthExclusionsService.detectAndPersistExclusions).toHaveBeenCalledTimes(1);
+    });
+
+    it('should reject when contractType is explicitly INDIVIDUAL for a J/G titular', async () => {
+      await expect(
+        service.createFull({
+          affiliationDate: '2026-08-01',
+          advisorId: 'adv-1',
+          contractType: ContractType.INDIVIDUAL,
+          affiliates: [
+            {
+              typeIdentityCard: TypeIdentityCard.J,
+              identityCard: '301234567',
+              name: 'Empresa Salud C.A.',
+              role: PersonRole.TITULAR,
+              legalRepresentative: 'María González',
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

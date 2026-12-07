@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Estado de Cuenta de Eventualidades - General</title>
+  <style>
+    :root {
+      --primary: #1d9e11;
+      --primary-dark: #15803d;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --bg-alt: #f8fafc;
+      --green-bg: #dcfce7;
+      --green-text: #166534;
+      --amber-bg: #fef3c7;
+      --amber-text: #92400e;
+      --blue-bg: #dbeafe;
+      --blue-text: #1e40af;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--text); margin: 0; padding: 0; font-size: 10px; }
+    .page-container { width: 100%; padding: 16px 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid var(--primary); padding-bottom: 10px; margin-bottom: 12px; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .header-logo { height: 40px; width: auto; object-fit: contain; }
+    .header h1 { color: var(--primary); margin: 0; font-size: 16px; font-weight: 700; }
+    .header-subtitle { color: var(--muted); font-size: 10px; margin: 2px 0 0 0; }
+    .header-right { text-align: right; font-size: 9px; color: var(--muted); }
+    .header-right p { margin: 2px 0; }
+    .filter-chip { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px; margin-bottom: 12px; font-size: 9px; color: #334155; }
+    .kpi-grid { display: flex; gap: 10px; margin-bottom: 14px; }
+    .kpi-card { flex: 1; border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; background: #ffffff; }
+    .kpi-card.highlight { background: var(--green-bg); border-color: #bbf7d0; }
+    .kpi-label { font-size: 8px; text-transform: uppercase; color: var(--muted); font-weight: 700; letter-spacing: 0.4px; }
+    .kpi-value { font-size: 14px; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .kpi-card.highlight .kpi-label, .kpi-card.highlight .kpi-value { color: var(--green-text); }
+    .section-title { background: var(--primary); color: #ffffff; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 4px 4px 0 0; display: flex; justify-content: space-between; }
+    .report-table { width: 100%; border-collapse: collapse; margin-bottom: 14px; border: 1px solid var(--border); }
+    .report-table th, .report-table td { padding: 5px 6px; border: 1px solid var(--border); font-size: 8.5px; vertical-align: middle; }
+    .report-table th { background: #f1f5f9; color: #334155; font-weight: 700; text-align: center; }
+    .report-table tbody tr:nth-child(even) td { background: var(--bg-alt); }
+    .text-right { text-align: right !important; }
+    .text-center { text-align: center !important; }
+    .badge { display: inline-block; padding: 1px 5px; border-radius: 8px; font-size: 7.5px; font-weight: 600; background: var(--blue-bg); color: var(--blue-text); margin: 1px 2px 1px 0; white-space: nowrap; }
+    .status-pill { display: inline-block; padding: 2px 6px; border-radius: 8px; font-size: 8px; font-weight: 600; background: var(--green-bg); color: var(--green-text); }
+    .total-row td { background: #e8f5e9 !important; font-weight: 700; border-top: 2px solid var(--primary); }
+    .empty-msg { text-align: center; padding: 14px; color: var(--muted); font-style: italic; }
+    .footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; justify-content: space-between; font-size: 8.5px; color: var(--muted); margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="header">
+      <div class="header-left">
+        {{#if logo}}<img src="{{ logo }}" alt="Logo SIRCA" class="header-logo">{{/if}}
+        <div>
+          <h1>SIRCA - Plan de Salud</h1>
+          <p class="header-subtitle">Estado de Cuenta de Eventualidades (Modalidad General)</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <p><strong>Períodos:</strong> {{ kpis.periodCount }} | <strong>Eventualidades:</strong> {{ kpis.eventualityCountTotal }}</p>
+        <p><strong>Generado:</strong> {{ generatedAt }}</p>
+      </div>
+    </div>
+
+    <div class="filter-chip"><strong>Alcance / Filtros:</strong> {{ filtersSummary }}</div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Cobertura Inicial Total</div>
+        <div class="kpi-value">${{ kpis.initialCoverageFmt }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Reservado Activo</div>
+        <div class="kpi-value">${{ kpis.reservedCoverageFmt }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Consumido Total</div>
+        <div class="kpi-value">${{ kpis.consumedCoverageFmt }}</div>
+      </div>
+      <div class="kpi-card highlight">
+        <div class="kpi-label">Disponible Total</div>
+        <div class="kpi-value">${{ kpis.remainingCoverageFmt }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Excedente Paciente</div>
+        <div class="kpi-value">${{ kpis.patientExcessFmt }}</div>
+      </div>
+    </div>
+
+    <div class="section-title">
+      <span>1. Consolidado por Período de Cobertura</span>
+      <span>{{ kpis.periodCount }} período(s)</span>
+    </div>
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Contrato / Cartera</th>
+          <th>Afiliado / Plan</th>
+          <th>Período</th>
+          <th class="text-right">Inicial</th>
+          <th class="text-right">Reservado</th>
+          <th class="text-right">Consumido</th>
+          <th class="text-right">Disponible</th>
+          <th class="text-right">% Uso</th>
+          <th>Siniestros por Tipo</th>
+          <th class="text-right">Exc. Paciente</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasRows}}
+          {{#each rows}}
+            <tr>
+              <td><strong>{{ this.contractCode }}</strong><br><small style="color:#64748b">{{ this.portfolioName }}</small></td>
+              <td><strong>{{ this.personName }}</strong> ({{ this.identityCard }})<br><small style="color:#64748b">{{ this.roleLabel }} · {{ this.planName }}</small></td>
+              <td>{{ this.periodLabel }}<br><span class="status-pill">{{ this.statusLabel }}</span></td>
+              <td class="text-right">${{ this.initialCoverageFmt }}</td>
+              <td class="text-right">${{ this.reservedCoverageFmt }}</td>
+              <td class="text-right">${{ this.consumedCoverageFmt }}</td>
+              <td class="text-right"><strong>${{ this.remainingCoverageFmt }}</strong></td>
+              <td class="text-right">{{ this.usagePercentageFmt }}%</td>
+              <td>
+                {{#each this.typeBadges}}
+                  <span class="badge">{{ this }}</span>
+                {{else}}
+                  <span style="color:#94a3b8">Sin siniestros</span>
+                {{/each}}
+              </td>
+              <td class="text-right">${{ this.patientExcessFmt }}</td>
+            </tr>
+          {{/each}}
+          <tr class="total-row">
+            <td colspan="3">TOTAL GENERAL</td>
+            <td class="text-right">${{ kpis.initialCoverageFmt }}</td>
+            <td class="text-right">${{ kpis.reservedCoverageFmt }}</td>
+            <td class="text-right">${{ kpis.consumedCoverageFmt }}</td>
+            <td class="text-right">${{ kpis.remainingCoverageFmt }}</td>
+            <td class="text-right">-</td>
+            <td class="text-center">{{ kpis.eventualityCountTotal }} evento(s)</td>
+            <td class="text-right">${{ kpis.patientExcessFmt }}</td>
+          </tr>
+        {{else}}
+          <tr><td colspan="10" class="empty-msg">No se encontraron períodos de cobertura para los filtros seleccionados.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+
+    <div class="section-title">
+      <span>2. Resumen Consolidado por Tipo de Eventualidad</span>
+    </div>
+    <table class="report-table">
+      <thead>
+        <tr>
+          <th>Tipo de Eventualidad</th>
+          <th class="text-center">Cantidad</th>
+          <th class="text-right">Costo Total ($)</th>
+          <th class="text-right">Cobertura SIRCA ($)</th>
+          <th class="text-right">Excedente Paciente ($)</th>
+          <th class="text-right">% Sobre Consumido</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each typeSummary}}
+          <tr>
+            <td><strong>{{ this.label }}</strong></td>
+            <td class="text-center">{{ this.count }}</td>
+            <td class="text-right">${{ this.totalCostFmt }}</td>
+            <td class="text-right">${{ this.totalCoveredFmt }}</td>
+            <td class="text-right">${{ this.totalPatientExcessFmt }}</td>
+            <td class="text-right">{{ this.percentageFmt }}%</td>
+          </tr>
+        {{/each}}
+      </tbody>
+    </table>
+
+    <div class="footer">
+      <span>SIRCA - Sistema Integral de Gestión de Planes de Salud</span>
+      <span>Reporte financiero consolidado (sin detalle clínico confidencial)</span>
+    </div>
+  </div>
+</body>
+</html>

@@ -28,3 +28,34 @@ export interface FetchPaymentData {
   doc_number?: string;
   action?: string;
 }
+
+export interface FetchConsultationAffiliatesData {
+  doc_type: string;
+  doc_number: string;
+  action?: string;
+}
+
+export interface FetchConsultationDoctorsData {
+  contract_person_id: string;
+  specialty?: string;
+  doc_type?: string;
+  doc_number?: string;
+  action?: string;
+}
+
+export interface FetchConsultationSlotsData {
+  contract_person_id: string;
+  person_id: string;
+  doctor_id: string;
+  consultation_date: string;
+  action?: string;
+}
+
+export interface ConsultationFlowCompletionData {
+  flow_kind?: string;
+  contract_person_id?: string;
+  person_id?: string;
+  doctor_id?: string;
+  slot_iso?: string;
+  notes?: string;
+}

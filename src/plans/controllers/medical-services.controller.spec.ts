@@ -1,8 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { HealthCategory } from '../../contracts/entities/health-declaration.entity';
 import { CreateMedicalServiceDto } from '../dto/create-medical-service.dto';
+import { QueryMedicalServicesDto } from '../dto/query-medical-services.dto';
 import { UpdateMedicalServiceDto } from '../dto/update-medical-service.dto';
 import { MedicalService } from '../entities/medical-service.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 import { MedicalServicesService } from '../services/medical-services.service';
 import { MedicalServicesController } from './medical-services.controller';
 
@@ -15,6 +19,7 @@ describe('MedicalServicesController', () => {
     code: 'MED-01',
     name: 'Electrocardiograma',
     description: 'Estudio cardiológico',
+    serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
     categoryId: 'cat-uuid-1',
     category: {
       id: 'cat-uuid-1',
@@ -83,9 +88,13 @@ describe('MedicalServicesController', () => {
     it('should return an array of medical services', async () => {
       jest.spyOn(service, 'findAll').mockResolvedValue([mockService]);
 
-      const result = await controller.findAll();
+      const query: QueryMedicalServicesDto = {
+        search: 'electro',
+        serviceType: MedicalServiceType.ESTUDIO_ESPECIAL,
+      };
+      const result = await controller.findAll(query);
 
-      expect(service.findAll).toHaveBeenCalled();
+      expect(service.findAll).toHaveBeenCalledWith(query);
       expect(result).toEqual([mockService]);
     });
   });
@@ -123,6 +132,24 @@ describe('MedicalServicesController', () => {
 
       expect(service.remove).toHaveBeenCalledWith('med-uuid-1');
       expect(result).toEqual(mockService);
+    });
+  });
+
+  describe('QueryMedicalServicesDto validation', () => {
+    it('should normalize empty/whitespace query strings to undefined without validation errors', async () => {
+      const dto = plainToInstance(QueryMedicalServicesDto, {
+        search: '   ',
+        serviceType: '',
+        categoryId: ' ',
+        isActive: '',
+      });
+
+      const errors = await validate(dto);
+      expect(errors).toHaveLength(0);
+      expect(dto.search).toBeUndefined();
+      expect(dto.serviceType).toBeUndefined();
+      expect(dto.categoryId).toBeUndefined();
+      expect(dto.isActive).toBeUndefined();
     });
   });
 });

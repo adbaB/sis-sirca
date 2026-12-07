@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import config from '../../config/configurations';
 import { ConfigType } from '@nestjs/config';
 import { FlowsCryptoUtil } from '../utils/flows-crypto.util';
+import { validateConsultationDataExchange } from '../helpers/consultation-flow.helper';
 import {
   FlowDecryptedPayload,
   FlowEncryptedRequest,
@@ -73,12 +74,17 @@ export class MetaFlowService {
   async actionRouter(body: FlowDecryptedPayload): Promise<FlowResponse> {
     const action = body.action?.toUpperCase();
 
-    // Respuesta esperada para tests/health checks del Flow (evita caer en "Acción no reconocida").
     if (['CHECK', 'PING', 'STATUS', 'VERIFICATION'].includes(action || '')) {
-      return { screen: 'SCREEN_IDENTIFICATION', data: { status: 'active' } };
+      const targetScreen = body.screen?.startsWith('SCREEN_CONSULTATION_')
+        ? 'SCREEN_CONSULTATION_IDENTIFICATION'
+        : 'SCREEN_IDENTIFICATION';
+      return { screen: targetScreen, data: { status: 'active' } };
     }
     if (action === 'INIT') {
-      return { screen: 'SCREEN_IDENTIFICATION', data: {} };
+      const targetScreen = body.screen?.startsWith('SCREEN_CONSULTATION_')
+        ? 'SCREEN_CONSULTATION_IDENTIFICATION'
+        : 'SCREEN_IDENTIFICATION';
+      return { screen: targetScreen, data: {} };
     }
     if (action === 'DATA_EXCHANGE') {
       const data = body.data || {};
@@ -121,6 +127,11 @@ export class MetaFlowService {
             data: { error: true, error_message: 'Debe seleccionar al menos una factura válida.' },
           };
         }
+      }
+
+      const consultationValidationError = validateConsultationDataExchange(body);
+      if (consultationValidationError) {
+        return consultationValidationError;
       }
 
       for (const handler of this.flowHandlers) {

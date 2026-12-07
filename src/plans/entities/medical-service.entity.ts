@@ -12,6 +12,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { HealthCategory } from '../../contracts/entities/health-declaration.entity';
+import { MedicalServiceType } from '../enums/medical-service-type.enum';
 import type { ServiceCategory } from './service-category.entity';
 import type { PlanService } from './plan-service.entity';
 
@@ -21,8 +22,13 @@ import type { PlanService } from './plan-service.entity';
   where: '"deleted_at" IS NULL',
 })
 @Index('IDX_medical_services_category_id', ['categoryId'])
+@Index('IDX_medical_services_service_type', ['serviceType'])
 @Check('CHK_medical_services_cost', '"cost" >= 0')
 @Check('CHK_medical_services_sale_price', '"sale_price" IS NULL OR "sale_price" >= 0')
+@Check(
+  'CHK_medical_services_service_type',
+  `"service_type" IN ('CONSULTA', 'LABORATORIO', 'IMAGEN', 'ESTUDIO_ESPECIAL', 'PROCEDIMIENTO', 'OTRO')`,
+)
 export class MedicalService {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -35,6 +41,14 @@ export class MedicalService {
 
   @Column({ type: 'text', nullable: true })
   description?: string | null;
+
+  @Column({
+    type: 'varchar',
+    length: 30,
+    name: 'service_type',
+    default: MedicalServiceType.OTRO,
+  })
+  serviceType: MedicalServiceType;
 
   @Column({ type: 'uuid', name: 'category_id' })
   categoryId: string;

@@ -9,12 +9,15 @@ import { ContractPersonExclusion } from '../../contracts/entities/contract-perso
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../../contracts/entities/contract.entity';
 import { PlanService } from '../../plans/entities/plan-service.entity';
+import { MedicalServiceType } from '../../plans/enums/medical-service-type.enum';
 import {
   BenefitCoverageStatus,
   PersonBenefitItemDto,
   PersonBenefitsResponseDto,
 } from '../dto/person-benefits-response.dto';
+import { QueryPersonBenefitsDto } from '../dto/query-person-benefits.dto';
 import { Person } from '../entities/person.entity';
+import { filterPersonBenefitItems } from '../helpers/person-benefits-filter.helper';
 
 @Injectable()
 export class PersonBenefitsService {
@@ -29,7 +32,16 @@ export class PersonBenefitsService {
     private readonly exclusionRepo: Repository<ContractPersonExclusion>,
   ) {}
 
-  async getPersonBenefits(personId: string): Promise<PersonBenefitsResponseDto> {
+  async getPersonBenefits(
+    personId: string,
+    contractPersonIdOrQuery?: string | QueryPersonBenefitsDto,
+  ): Promise<PersonBenefitsResponseDto> {
+    const query =
+      typeof contractPersonIdOrQuery === 'string'
+        ? { contractPersonId: contractPersonIdOrQuery }
+        : contractPersonIdOrQuery;
+    const contractPersonId = query?.contractPersonId;
+
     // 1. Validate person existence
     const person = await this.personRepo.findOne({
       where: { id: personId },
@@ -66,7 +78,9 @@ export class PersonBenefitsService {
       return createdB - createdA;
     });
 
-    const activeCp = activeContractPersons[0];
+    const activeCp = contractPersonId
+      ? (activeContractPersons.find((cp) => cp.id === contractPersonId) ?? activeContractPersons[0])
+      : activeContractPersons[0];
     const activeContract = activeCp.contract;
 
     // 3. Resolve effective plan
@@ -108,8 +122,7 @@ export class PersonBenefitsService {
     for (const ex of exclusions) {
       if (ex.medicalServiceId) {
         excludedServicesMap.set(ex.medicalServiceId, ex);
-      }
-      if (ex.serviceCategoryId) {
+      } else if (ex.serviceCategoryId) {
         excludedCategoriesMap.set(ex.serviceCategoryId, ex);
       }
     }
@@ -161,6 +174,7 @@ export class PersonBenefitsService {
         medicalServiceId,
         medicalServiceCode: medicalService?.code ?? '',
         medicalServiceName: medicalService?.name ?? '',
+        serviceType: medicalService?.serviceType ?? MedicalServiceType.OTRO,
         serviceCategoryId: categoryId ?? '',
         serviceCategoryName: category?.name ?? '',
         limitType: ps.limitType,
@@ -219,7 +233,11 @@ export class PersonBenefitsService {
           (effectivePlan as unknown as { description?: string }).description ?? undefined,
       },
       affiliationDaysElapsed,
-      services,
+      services: filterPersonBenefitItems(services, {
+        search: query?.search,
+        serviceType: query?.serviceType,
+        categoryId: query?.categoryId,
+      }),
     };
   }
 }

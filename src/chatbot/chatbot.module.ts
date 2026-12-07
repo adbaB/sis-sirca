@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { ChatbotController } from './chatbot.controller';
 import { ChatbotAnalyticsController } from './chatbot-analytics.controller';
 import { ChatbotService } from './services/chatbot.service';
@@ -6,6 +6,7 @@ import { AwsModule } from '../aws/aws.module';
 import { EmailModule } from '../email/email.module';
 import { OcrModule } from '../ocr/ocr.module';
 import { PersonsModule } from '../persons/persons.module';
+import { EventualitiesModule } from '../eventualities/eventualities.module';
 import { MetaWhatsappService } from './services/meta-whatsapp.service';
 import { ChatbotStateService } from './services/chatbot-state.service';
 import { ChatbotPaymentService } from './services/chatbot-payment.service';
@@ -27,6 +28,14 @@ import { ChatbotAnalyticsService } from './services/chatbot-analytics.service';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ChatbotInteraction } from './entities/chatbot-interaction.entity';
 import { Invoice } from '../billing/invoices/entities/invoice.entity';
+import { ContractCoveragePeriod } from '../contracts/entities/contract-coverage-period.entity';
+import { ContractPerson } from '../contracts/entities/contract-person.entity';
+import { Doctor } from '../doctors/entities/doctor.entity';
+import { Person } from '../persons/entities/person.entity';
+import { ChatbotConsultationService } from './services/chatbot-consultation.service';
+import { FetchConsultationAffiliatesHandler } from './steps/flowHandlersImp/fetchConsultationAffiliates.handler';
+import { FetchConsultationDoctorsHandler } from './steps/flowHandlersImp/fetchConsultationDoctors.handler';
+import { FetchConsultationSlotsHandler } from './steps/flowHandlersImp/fetchConsultationSlots.handler';
 
 const stepHandlersProvider = {
   provide: 'STEP_HANDLERS',
@@ -52,7 +61,13 @@ import { PaymentModule } from '../billing/payments/payment.module';
 const flowHandlersProvider = {
   provide: 'FLOW_HANDLERS',
   useFactory: (...handlers: FlowActionHandler[]) => handlers,
-  inject: [FetchInvoiceHandler, FetchPaymentDetailHandler],
+  inject: [
+    FetchInvoiceHandler,
+    FetchPaymentDetailHandler,
+    FetchConsultationAffiliatesHandler,
+    FetchConsultationDoctorsHandler,
+    FetchConsultationSlotsHandler,
+  ],
 };
 
 @Module({
@@ -64,7 +79,15 @@ const flowHandlersProvider = {
     PaymentModule,
     PersonsModule,
     ExchangeRateModule,
-    TypeOrmModule.forFeature([ChatbotInteraction, Invoice]),
+    forwardRef(() => EventualitiesModule),
+    TypeOrmModule.forFeature([
+      ChatbotInteraction,
+      Invoice,
+      Person,
+      ContractPerson,
+      ContractCoveragePeriod,
+      Doctor,
+    ]),
   ],
   controllers: [ChatbotController, ChatbotAnalyticsController],
   providers: [
@@ -75,6 +98,7 @@ const flowHandlersProvider = {
     ChatbotAnalyticsService,
     ChatbotStateService,
     ChatbotPaymentService,
+    ChatbotConsultationService,
     AwaitingCaptureStep,
     AwaitingZelleHolderStep,
     AwaitingConfirmationStep,
@@ -87,7 +111,11 @@ const flowHandlersProvider = {
     MetaFlowService,
     FetchInvoiceHandler,
     FetchPaymentDetailHandler,
+    FetchConsultationAffiliatesHandler,
+    FetchConsultationDoctorsHandler,
+    FetchConsultationSlotsHandler,
     flowHandlersProvider,
   ],
+  exports: [MetaWhatsappService],
 })
 export class ChatbotModule {}

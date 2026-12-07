@@ -5,9 +5,11 @@ import { DataSource, EntityManager, Repository } from 'typeorm';
 import { AffiliationHistory } from '../entities/affiliation-history.entity';
 import { ContractPerson, PersonRole } from '../entities/contract-person.entity';
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import { ContractAffiliationService } from '../services/contract-affiliation.service';
 import { ContractLifecycleService } from '../services/contract-lifecycle.service';
 import { ContractReactivationService } from '../services/contract-reactivation.service';
+import { CoveragePeriodService } from '../services/coverage-period.service';
 import { InactivateContractDto } from '../dto/inactivate-contract.dto';
 import { UpdateContractDto } from '../dto/update-contract.dto';
 import { RenewContractDto } from '../dto/renew-contract.dto';
@@ -30,10 +32,12 @@ describe('ContractLifecycleService', () => {
     id: 'contract-1',
     code: 'SIR-001-00001',
     status: ContractStatus.ACTIVE,
+    contractType: ContractType.INDIVIDUAL,
     monthlyAmount: 100,
     retentionPercentage: 0,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     affiliationDate: new Date('2026-08-01'),
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
@@ -69,6 +73,13 @@ describe('ContractLifecycleService', () => {
       providers: [
         ContractLifecycleService,
         ContractReactivationService,
+        {
+          provide: CoveragePeriodService,
+          useValue: {
+            closeCurrentAndOpenNewPeriod: jest.fn().mockResolvedValue(undefined),
+            getOrCreateActivePeriod: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         {
           provide: ContractAffiliationService,
           useValue: {
@@ -178,6 +189,35 @@ describe('ContractLifecycleService', () => {
       expect(res.status).toBe(ContractStatus.INACTIVE);
       inactivateSpy.mockRestore();
     });
+
+    it('should set suspendedAt and inactivationReason when status transitions from ACTIVE to SUSPENDED', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        ...mockContract,
+        status: ContractStatus.ACTIVE,
+        suspendedAt: null,
+      });
+      contractsRepository.save.mockImplementation(async (c) => c as Contract);
+
+      const res = await service.update('contract-1', {
+        status: ContractStatus.SUSPENDED,
+        inactivationReason: 'Suspensión por auditoría',
+      });
+
+      expect(res.status).toBe(ContractStatus.SUSPENDED);
+      expect(res.suspendedAt).toBeInstanceOf(Date);
+      expect(res.inactivationReason).toBe('Suspensión por auditoría');
+    });
+
+    it('should throw BadRequestException when updating to SUSPENDED if contract is not ACTIVE', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        ...mockContract,
+        status: ContractStatus.INACTIVE,
+      });
+
+      await expect(
+        service.update('contract-1', { status: ContractStatus.SUSPENDED }),
+      ).rejects.toThrow(BadRequestException);
+    });
   });
 
   describe('remove', () => {
@@ -281,7 +321,8 @@ describe('ContractLifecycleService', () => {
         affiliationDate: new Date('2025-01-01'),
         startDate: new Date('2025-01-01'),
         expirationDate: new Date('2025-01-01'),
-        status: ContractStatus.INACTIVE,
+        status: ContractStatus.SUSPENDED,
+        suspendedAt: new Date('2026-01-10'),
       };
 
       mockManager.getRepository = jest.fn().mockImplementation((target) => {
@@ -309,6 +350,7 @@ describe('ContractLifecycleService', () => {
       expect(res.startDate).toEqual(new Date('2026-09-01'));
       expect(res.expirationDate).toEqual(new Date('2027-08-31'));
       expect(res.status).toBe(ContractStatus.ACTIVE);
+      expect(res.suspendedAt).toBeNull();
     });
 
     it('should renew contract and update patient/affiliate data when provided', async () => {
@@ -417,6 +459,7 @@ describe('ContractLifecycleService', () => {
       const mockLockedContract = {
         ...mockContract,
         status: ContractStatus.SUSPENDED,
+        suspendedAt: new Date('2026-01-01T05:00:00Z'),
         inactivationReason: 'Suspendido por falta de pago al corte',
         reactivationEligibleAt: new Date('2026-01-01'), // Plazo cumplido
       };
@@ -448,6 +491,7 @@ describe('ContractLifecycleService', () => {
       expect(res.status).toBe(ContractStatus.ACTIVE);
       expect(res.inactivationReason).toBeNull();
       expect(res.reactivationEligibleAt).toBeNull();
+      expect(res.suspendedAt).toBeNull();
       expect(mockHistoryRepo.find).not.toHaveBeenCalled();
     });
 

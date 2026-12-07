@@ -26,13 +26,18 @@ export enum ContractStatus {
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import { dateColumnTransformer } from '../../common/transformers/date.transformer';
 import { DEFAULT_CUTOFF_DAY } from '../constants/contract.constants';
+import { ContractType } from '../enums/contract-type.enum';
 
 @Entity('contracts')
 @Index('IDX_contracts_status', ['status'])
 @Index('IDX_contracts_status_reactivation_eligible_at', ['status', 'reactivationEligibleAt'], {
   where: `"status" = 'SUSPENDED'`,
 })
+@Index('IDX_contracts_is_internal_staff', ['id'], {
+  where: `"is_internal_staff" = true AND "deleted_at" IS NULL`,
+})
 @Check('CHK_contracts_cutoff_day', '"cutoff_day" >= 1 AND "cutoff_day" <= 31')
+@Check('CHK_contracts_contract_type', `"contract_type" IN ('INDIVIDUAL', 'CORPORATE')`)
 export class Contract {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -70,6 +75,13 @@ export class Contract {
     name: 'exclude_from_next_billing',
   })
   excludeFromNextBilling: boolean;
+
+  @Column({
+    type: 'boolean',
+    default: false,
+    name: 'is_internal_staff',
+  })
+  isInternalStaff: boolean;
 
   @Column({ type: 'date', name: 'affiliation_date', transformer: dateColumnTransformer })
   affiliationDate: Date;
@@ -121,6 +133,19 @@ export class Contract {
 
   @Column({ type: 'enum', enum: ContractStatus, default: ContractStatus.ACTIVE })
   status: ContractStatus;
+
+  @Index('IDX_contracts_contract_type')
+  @Column({
+    type: 'varchar',
+    length: 20,
+    default: ContractType.INDIVIDUAL,
+    name: 'contract_type',
+  })
+  contractType: ContractType;
+
+  @Index('IDX_contracts_suspended_at', { where: '"suspended_at" IS NOT NULL' })
+  @Column({ type: 'timestamptz', nullable: true, name: 'suspended_at' })
+  suspendedAt?: Date | null;
 
   @Column({ type: 'varchar', length: 500, nullable: true, name: 'inactivation_reason' })
   inactivationReason?: string | null;

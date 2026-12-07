@@ -34,6 +34,11 @@ import { StatisticsModule } from './statistics/statistics.module';
 import { UsersModule } from './users/users.module';
 import { PortfoliosModule } from './portfolios/portfolios.module';
 import { SystemSettingsModule } from './system-settings/system-settings.module';
+import { EventualitiesModule } from './eventualities/eventualities.module';
+import { DoctorsModule } from './doctors/doctors.module';
+import { Cie10Module } from './cie10/cie10.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { NursingModule } from './nursing/nursing.module';
 
 interface RequestWithUser extends IncomingMessage {
   user?: { userId?: string; roleId?: string };
@@ -73,6 +78,11 @@ interface RequestWithUser extends IncomingMessage {
     ReportsModule,
     PortfoliosModule,
     SystemSettingsModule,
+    EventualitiesModule,
+    DoctorsModule,
+    Cie10Module,
+    InventoryModule,
+    NursingModule,
     LoggerModule.forRootAsync({
       inject: [config.KEY],
       useFactory: (configService: ReturnType<typeof config>) => {

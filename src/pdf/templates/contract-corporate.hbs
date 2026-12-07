@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Planilla y Contrato Corporativo - {{ contractCode }}</title>
+  <style>
+    :root {
+      --primary-color: #1e293b;
+      --primary-dark: #0f172a;
+      --text-color: #334155;
+      --text-dark: #0f172a;
+      --border-color: #94a3b8;
+      --border-light: #cbd5e1;
+      --bg-light: #f8fafc;
+      --bg-header: #f1f5f9;
+      --accent-color: #dc2626;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-color);
+      margin: 0;
+      padding: 0;
+      font-size: 10px;
+      line-height: 1.35;
+    }
+    .page {
+      width: 100%;
+      page-break-after: always;
+      position: relative;
+    }
+    .page:last-child {
+      page-break-after: avoid;
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 8px;
+    }
+    .header-table td {
+      border: 1px solid var(--border-color);
+      padding: 5px;
+      vertical-align: middle;
+    }
+    .logo-container { width: 30%; text-align: center; padding: 4px 6px; }
+    .logo-img { height: 55px; max-width: 170px; object-fit: contain; }
+    .title-container {
+      width: 38%;
+      text-align: center;
+      font-size: 13px;
+      font-weight: bold;
+      color: var(--primary-dark);
+    }
+    .contract-info-container {
+      width: 32%;
+      font-size: 8.5px;
+      line-height: 1.3;
+      color: var(--text-color);
+    }
+    .section-title {
+      background-color: var(--bg-header);
+      color: var(--primary-dark);
+      font-weight: bold;
+      padding: 4px 6px;
+      border: 1px solid var(--border-color);
+      border-radius: 3px;
+      font-size: 10px;
+      text-transform: uppercase;
+      margin-top: 8px;
+      margin-bottom: 4px;
+    }
+    .section-title.text-center { text-align: center; }
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 6px;
+    }
+    .data-table thead { display: table-header-group; }
+    .data-table tr { page-break-inside: avoid; }
+    .data-table td, .data-table th {
+      border: 1px solid var(--border-light);
+      padding: 4px 6px;
+      font-size: 9px;
+      color: var(--text-dark);
+      text-align: left;
+    }
+    .data-table th {
+      background-color: var(--bg-light);
+      font-weight: 700;
+      color: var(--primary-dark);
+    }
+    .text-center { text-align: center !important; }
+    .text-right { text-align: right !important; }
+    .bold { font-weight: bold; }
+    .legal-text {
+      font-size: 11px;
+      text-align: justify;
+      line-height: 1.45;
+      margin-bottom: 12px;
+      color: var(--text-dark);
+    }
+    .legal-clause { margin-bottom: 9px; }
+    .legal-clause-title {
+      font-weight: bold;
+      color: var(--primary-dark);
+      text-decoration: underline;
+    }
+    .juramento-box, .fondos-box {
+      font-size: 9px;
+      line-height: 1.35;
+      padding: 6px 8px;
+      border: 1px solid var(--border-light);
+      background-color: var(--bg-light);
+      border-radius: 4px;
+      margin-bottom: 6px;
+      color: var(--text-dark);
+    }
+    .signature-container {
+      width: 100%;
+      margin-top: 40px;
+      display: flex;
+      justify-content: space-around;
+      align-items: flex-end;
+      page-break-inside: avoid;
+    }
+    .signature-box {
+      width: 240px;
+      border-top: 1px solid var(--primary-dark);
+      text-align: center;
+      padding-top: 5px;
+      font-size: 9.5px;
+      color: var(--primary-dark);
+    }
+    .seal-box {
+      width: 130px;
+      height: 80px;
+      border: 1px dashed var(--border-color);
+      border-radius: 4px;
+      text-align: center;
+      padding-top: 30px;
+      font-size: 8px;
+      color: var(--text-color);
+    }
+    .clause-header {
+      font-size: 10.5px;
+      font-weight: bold;
+      text-align: center;
+      margin: 10px 0 3px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== HOJA 1: PLANILLA CORPORATIVA DE AFILIACIÓN ==================== -->
+  <div class="page">
+    <table class="header-table">
+      <tr>
+        <td class="logo-container">
+          {{#if logoBase64}}
+            <img src="{{logoBase64}}" alt="SIRCA LOGO" class="logo-img" />
+          {{/if}}
+          <div style="font-size: 8px; font-weight: bold; color: var(--text-dark); margin-top: 2px;">RIF: J-501776385</div>
+        </td>
+        <td class="title-container">
+          PLANILLA CORPORATIVA DE AFILIACIÓN<br>
+          <span style="font-size: 9px; font-weight: 600;">CONTRATO DE EMPRESA / COLECTIVO</span>
+        </td>
+        <td class="contract-info-container">
+          <strong>Nº DE CONTRATO:</strong><br>
+          <span style="font-size: 11px; font-weight: bold; color: var(--accent-color);">{{ contractCode }}</span><br>
+          <strong>FECHA AFILIACIÓN:</strong> {{ affiliationDateFormatted }}<br>
+          <strong>FECHA INICIO:</strong> {{ startDateFormatted }}<br>
+          <strong>FECHA VENCIMIENTO:</strong> {{ expirationDateFormatted }}<br>
+          <strong>DÍA DE CORTE:</strong> Día {{ cutoffDay }} de cada mes<br>
+          <strong>RETENCIÓN ISLR:</strong> {{ retentionPercentageFormatted }}%
+        </td>
+      </tr>
+    </table>
+
+    <div style="font-size: 9px; text-align: justify; margin-bottom: 6px;">
+      La empresa <strong>SALUD INTEGRAL EL ROSARIO, C.A. (SIRCA)</strong> emitirá la presente solicitud corporativa conforme a la información fiscal y nómina consignada por <strong>LA CONTRATANTE</strong>, sin enmiendas ni omisiones.
+    </div>
+
+    <!-- Datos de la Empresa Contratante -->
+    <div class="section-title">Datos de la Empresa Contratante (Persona Jurídica)</div>
+    <table class="data-table">
+      <tr>
+        <td colspan="2" style="width: 65%;"><span class="bold">RAZÓN SOCIAL:</span><br>{{ titular.name }}</td>
+        <td style="width: 35%;"><span class="bold">R.I.F.:</span><br>{{ titular.typeIdentityCard }}-{{ titular.identityCard }}</td>
+      </tr>
+      <tr>
+        <td colspan="3"><span class="bold">REPRESENTANTE LEGAL AUTORIZADO:</span><br>{{#if titular.legalRepresentative}}{{ titular.legalRepresentative }}{{else}}-{{/if}}</td>
+      </tr>
+      <tr>
+        <td colspan="3"><span class="bold">DIRECCIÓN FISCAL:</span><br>{{#if titular.address}}{{ titular.address }}{{else}}-{{/if}}</td>
+      </tr>
+      <tr>
+        <td style="width: 34%;"><span class="bold">CIUDAD:</span><br>{{#if titular.city}}{{ titular.city }}{{else}}-{{/if}}</td>
+        <td style="width: 33%;"><span class="bold">ESTADO:</span><br>{{#if titular.state}}{{ titular.state }}{{else}}-{{/if}}</td>
+        <td style="width: 33%;"><span class="bold">ZONA POSTAL:</span><br>{{#if titular.postalCode}}{{ titular.postalCode }}{{else}}-{{/if}}</td>
+      </tr>
+      <tr>
+        <td><span class="bold">TELÉFONO PRINCIPAL:</span><br>{{#if titular.phone}}{{ titular.phone }}{{else}}-{{/if}}</td>
+        <td><span class="bold">TELÉFONO ALTERNO:</span><br>{{#if titular.alternatePhone}}{{ titular.alternatePhone }}{{else}}-{{/if}}</td>
+        <td><span class="bold">CORREO CORPORATIVO:</span><br>{{#if titular.email}}{{ titular.email }}{{else}}-{{/if}}</td>
+      </tr>
+    </table>
+
+    <!-- Resumen de Planes Contratados -->
+    <div class="section-title">Resumen de Planes Contratados</div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 32%;" class="text-center">PLAN CONTRATADO</th>
+          <th style="width: 14%;" class="text-center">BENEFICIARIOS</th>
+          <th style="width: 18%;" class="text-center">COBERTURA ANUAL</th>
+          <th style="width: 16%;" class="text-center">CUOTA UNITARIA</th>
+          <th style="width: 20%;" class="text-center">SUBTOTAL MENSUAL</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each contractedPlansList}}
+        <tr>
+          <td class="bold text-center">{{name}}</td>
+          <td class="text-center">{{count}}</td>
+          <td class="text-center">$ {{coverage}}</td>
+          <td class="text-center">$ {{unitCost}}</td>
+          <td class="text-center bold">$ {{totalCost}}</td>
+        </tr>
+        {{/each}}
+        <tr>
+          <td class="bold text-right">TOTAL CONSOLIDADO:</td>
+          <td class="bold text-center">{{ totalBeneficiariesCount }}</td>
+          <td colspan="2" class="text-right bold">CUOTA MENSUAL TOTAL:</td>
+          <td class="bold text-center">$ {{ totalMonthlyAmountFormatted }}</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <!-- Datos del Asesor -->
+    <div class="section-title">Datos del Asesor / Promotor</div>
+    <table class="data-table">
+      <tr>
+        <td style="width: 25%;"><span class="bold">CÓDIGO DE ASESOR:</span><br>{{#if advisorCode}}{{ advisorCode }}{{else}}-{{/if}}</td>
+        <td style="width: 75%;"><span class="bold">NOMBRE DEL ASESOR:</span><br>{{#if advisorName}}{{ advisorName }}{{else}}-{{/if}}</td>
+      </tr>
+    </table>
+
+    <!-- Declaracion Jurada del Representante Legal -->
+    <div class="section-title text-center">Declaración Jurada del Representante Legal</div>
+    <div class="juramento-box" style="text-align: justify;">
+      Yo, <strong>{{#if titular.legalRepresentative}}{{ titular.legalRepresentative }}{{else}}{{ titular.name }}{{/if}}</strong>, actuando en mi carácter de Representante Legal de la sociedad mercantil <strong>{{ titular.name }}</strong> (RIF <strong>{{ titular.typeIdentityCard }}-{{ titular.identityCard }}</strong>), declaro bajo fe de juramento:<br>
+      a. Que he leído y aceptado cabalmente el alcance, coberturas, exclusiones y condiciones generales del presente Contrato Corporativo y que la nómina de beneficiarios consignada en el Anexo 1 es verídica y actualizada.<br>
+      b. Que acepto que la responsabilidad de la prestadora de servicio inicia una vez celebrado el contrato y validado el pago correspondiente.<br>
+      c. Que la empresa notificará oportunamente a SIRCA cualquier alta o baja en su nómina de beneficiarios conforme a los plazos establecidos.
+    </div>
+
+    <!-- Origen y Destino de Fondos -->
+    <div class="section-title text-center">Declaración Jurada de Origen y Destino de Fondos</div>
+    <div class="fondos-box text-center bold">
+      "DOY FE QUE LOS FONDOS UTILIZADOS PARA EL PAGO DE LAS CUOTAS DEL PRESENTE CONTRATO CORPORATIVO PROVIENEN DE ACTIVIDADES COMERCIALES LÍCITAS DE LA CONTRATANTE Y NO GUARDAN RELACIÓN ALGUNA CON OPERACIONES PREVISTAS EN LA LEY ORGÁNICA CONTRA LA DELINCUENCIA ORGANIZADA Y FINANCIAMIENTO AL TERRORISMO."
+    </div>
+
+    <div class="signature-container" style="margin-top: 24px;">
+      <div class="signature-box">
+        <strong>POR SIRCA (ASESOR COMERCIAL)</strong><br>
+        <span>{{#if advisorName}}{{advisorName}}{{else}}-{{/if}}</span>
+      </div>
+      <div class="seal-box">
+        SELLO HÚMEDO<br>DE LA EMPRESA
+      </div>
+      <div class="signature-box">
+        <strong>POR LA CONTRATANTE (REPRESENTANTE LEGAL)</strong><br>
+        <span>{{#if titular.legalRepresentative}}{{titular.legalRepresentative}}{{else}}{{titular.name}}{{/if}}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== HOJA 2: CONTRATO CORPORATIVO ==================== -->
+  <div class="page" style="padding: 16px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+      {{#if logoBase64}}
+        <div>
+          <img src="{{logoBase64}}" alt="Logo" style="height: 48px; max-width: 160px; object-fit: contain;" />
+          <div style="font-size: 8px; font-weight: bold; color: var(--text-dark);">RIF: J-501776385</div>
+        </div>
+      {{/if}}
+      <div style="text-align: right;">
+        <h2 style="margin: 0; font-size: 15px; font-weight: bold;">CONTRATO CORPORATIVO DE SERVICIOS</h2>
+        <span style="font-size: 10px; font-weight: bold; color: var(--accent-color);">Contrato N° {{ contractCode }}</span>
+      </div>
+    </div>
+
+    <div class="legal-text">
+      Entre <strong>SALUD INTEGRAL EL ROSARIO, C.A.</strong>, constituida en el Registro Mercantil Primero de la Circunscripción Judicial del Estado Zulia, en fecha 22 de Diciembre de 2021, bajo el No. 54, Tomo 56-A, domiciliada en la carretera K, Edificio Hospital El Rosario, Piso 1 local S/N, Sector 5 Bocas, Municipio Cabimas del Estado Zulia, representada por María Valdez, titular de la Cédula de Identidad V-12.861.831, en su carácter de Vice-Presidente, quien en adelante se denominará <strong>SIRCA</strong>; y por la otra parte, la sociedad mercantil <strong>{{ titular.name }}</strong>, identificada con RIF <strong>{{ titular.typeIdentityCard }}-{{ titular.identityCard }}</strong>, domiciliada fiscalmente en <strong>{{#if titular.address}}{{ titular.address }}{{else}}-{{/if}}</strong>, representada legalmente por <strong>{{#if titular.legalRepresentative}}{{ titular.legalRepresentative }}{{else}}-{{/if}}</strong>, quien en lo sucesivo se denominará <strong>LA CONTRATANTE</strong>; hemos convenido celebrar el presente Contrato Corporativo de Servicios de Medicina Prepagada, regido por las siguientes cláusulas:
+    </div>
+
+    <div class="legal-text">
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA PRIMERA. OBJETO PRINCIPAL</span>: El objeto de este contrato es regular la prestación de los Servicios de Medicina Preventiva y Planes de Salud contratados por <strong>LA CONTRATANTE</strong> a favor de la nómina de empleados y/o beneficiarios detallados en el <strong>Anexo 1</strong>, a través de la comercialización, supervisión, control de calidad y cobranza por parte de <strong>SIRCA</strong>.
+      </div>
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA SEGUNDA. VIGENCIA DEL CONTRATO</span>: La vigencia del presente contrato será de doce (12) meses contados a partir del <strong>{{ startDateFormatted }}</strong> hasta el <strong>{{ expirationDateFormatted }}</strong>, renovable por períodos iguales salvo manifestación escrita en contrario por cualquiera de las partes.
+      </div>
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA TERCERA. FORMA DE PAGO, DÍA DE CORTE Y RETENCIÓN</span>: <strong>LA CONTRATANTE</strong> se obliga a pagar mensualmente por adelantado la suma consolidada correspondiente a los planes de su nómina activa (actualmente <strong>$ {{ totalMonthlyAmountFormatted }}</strong>), teniendo como <strong>día de corte el día {{ cutoffDay }} de cada mes</strong>. La falta de pago vencido dicho día de corte acarreará la suspensión automática del contrato hasta la total solvencia.{{#if hasRetention}} Asimismo, las partes dejan constancia de que aplica una retención ISLR del <strong>{{ retentionPercentageFormatted }}%</strong> conforme a la normativa tributaria vigente, debiendo <strong>LA CONTRATANTE</strong> consignar el comprobante fiscal correspondiente.{{/if}}
+      </div>
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA CUARTA. NÓMINA DE BENEFICIARIOS (ALTAS Y BAJAS CORPORATIVAS)</span>: <strong>LA CONTRATANTE</strong> podrá solicitar la inclusión (alta) o exclusión (baja) de beneficiarios pertenecientes a su nómina corporativa mediante notificación formal a <strong>SIRCA</strong> con al menos tres (3) días hábiles de anticipación a la fecha de corte mensual. Toda modificación actualizará proporcionalmente la facturación del período siguiente y requerirá consignación de la documentación del beneficiario incluido.
+      </div>
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA QUINTA. LUGAR DE PRESTACIÓN DEL SERVICIO Y CONDICIONES GENERALES</span>: Los servicios médicos serán prestados de forma exclusiva en el Hospital El Rosario, C.A. (Cabimas y Ciudad Ojeda, Estado Zulia), con sujeción al Cuadro de Planes Médicos, Condiciones Generales, períodos de carencia, preexistencias y exclusiones conocidas y aceptadas por <strong>LA CONTRATANTE</strong>.
+      </div>
+      <div class="legal-clause">
+        <span class="legal-clause-title">CLÁUSULA SEXTA. NOTIFICACIONES, DOMICILIO Y EJEMPLARES</span>: Las partes señalan como domicilio especial el Municipio Cabimas del Estado Zulia. Se emiten dos (2) ejemplares de un mismo tenor y a un solo efecto en Cabimas, a los <strong>{{ dayText }} ({{ dayNumber }})</strong> días del mes de <strong>{{ monthText }}</strong> del {{ yearNumber }}.
+      </div>
+    </div>
+
+    <div class="signature-container" style="margin-top: 40px;">
+      <div class="signature-box">
+        <strong>POR SIRCA</strong><br>
+        <span>{{#if advisorName}}{{advisorName}}{{else}}-{{/if}}</span>
+      </div>
+      <div class="seal-box">
+        SELLO HÚMEDO<br>DE LA EMPRESA
+      </div>
+      <div class="signature-box">
+        <strong>LA CONTRATANTE (REPRESENTANTE LEGAL)</strong><br>
+        <span>{{#if titular.legalRepresentative}}{{titular.legalRepresentative}}{{else}}{{titular.name}}{{/if}}</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== ANEXO 1: NÓMINA DE BENEFICIARIOS / EMPLEADOS CUBIERTOS ==================== -->
+  <div class="page" style="padding: 14px;">
+    <div style="text-align: center; margin-bottom: 12px;">
+      <span style="font-size: 13px; font-weight: bold;">ANEXO 1 — NÓMINA DE BENEFICIARIOS / EMPLEADOS CUBIERTOS</span><br>
+      <span style="font-size: 10px;">Contrato Corporativo: <strong>{{ contractCode }}</strong> | Razón Social: <strong>{{ titular.name }}</strong></span>
+    </div>
+
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 4%;" class="text-center">#</th>
+          <th style="width: 21%;">NOMBRE COMPLETO</th>
+          <th style="width: 11%;">DOCUMENTO</th>
+          <th style="width: 9%;">VÍNCULO</th>
+          <th style="width: 12%;">PLAN</th>
+          <th style="width: 9%;" class="text-right">COBERTURA</th>
+          <th style="width: 9%;">FECHA NAC.</th>
+          <th style="width: 7%;" class="text-center">EDAD</th>
+          <th style="width: 4%;" class="text-center">SEXO</th>
+          <th style="width: 6%;" class="text-center">PESO/TALLA</th>
+          <th style="width: 8%;" class="text-right">CUOTA/MES</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each beneficiaries}}
+        <tr>
+          <td class="text-center">{{index}}</td>
+          <td>{{name}}</td>
+          <td>{{typeIdentityCard}}-{{identityCard}}</td>
+          <td>{{relationship}}</td>
+          <td>{{planName}}</td>
+          <td class="text-right">${{coverage}}</td>
+          <td>{{birthDateFormatted}}</td>
+          <td class="text-center">{{age}}</td>
+          <td class="text-center">{{genderLabel}}</td>
+          <td class="text-center">{{weight}}kg / {{height}}m</td>
+          <td class="text-right">${{monthlyCost}}</td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ==================== ANEXO 2: DOCUMENTOS CONSIGNADOS CORPORATIVOS ==================== -->
+  <div class="page" style="padding: 16px;">
+    <table class="header-table">
+      <tr>
+        <td class="logo-container">
+          {{#if logoBase64}}
+            <img src="{{logoBase64}}" alt="SIRCA LOGO" class="logo-img" />
+          {{/if}}
+          <div style="font-size: 8px; font-weight: bold; color: var(--text-dark);">RIF: J-501776385</div>
+        </td>
+        <td class="title-container">DOCUMENTOS CONSIGNADOS CORPORATIVOS</td>
+        <td class="contract-info-container">
+          <strong>Nº DE CONTRATO:</strong> {{ contractCode }}<br>
+          <strong>FECHA INICIO:</strong> {{ startDateFormatted }}<br>
+          <strong>FECHA VENCIMIENTO:</strong> {{ expirationDateFormatted }}
+        </td>
+      </tr>
+    </table>
+
+    <div class="section-title">Documentos de la Empresa Contratante</div>
+    <table class="data-table">
+      <tbody>
+        <tr>
+          <td style="width: 6%;" class="text-center">[ ]</td>
+          <td style="width: 44%;" class="bold">RIF VIGENTE DE LA EMPRESA ({{ titular.typeIdentityCard }}-{{ titular.identityCard }})</td>
+          <td style="width: 6%;" class="text-center">[ ]</td>
+          <td style="width: 44%;" class="bold">ACTA CONSTITUTIVA / REGISTRO MERCANTIL</td>
+        </tr>
+        <tr>
+          <td class="text-center">[ ]</td>
+          <td class="bold">C.I. DEL REPRESENTANTE LEGAL</td>
+          <td class="text-center">[ ]</td>
+          <td class="bold">NÓMINA DE EMPLEADOS SELLADA Y FIRMADA</td>
+        </tr>
+        <tr>
+          <td class="text-center">[ ]</td>
+          <td class="bold">CONTRATO CORPORATIVO FIRMADO</td>
+          <td class="text-center">[ ]</td>
+          <td class="bold">COMPROBANTE DE PAGO INICIAL</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="section-title">Documentos por Beneficiario / Empleado</div>
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th style="width: 8%;" class="text-center">#</th>
+          <th style="width: 42%;">NOMBRE DEL BENEFICIARIO</th>
+          <th style="width: 22%;">DOCUMENTO</th>
+          <th style="width: 28%;">DOCUMENTACIÓN CONSIGNADA</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each beneficiaries}}
+        <tr>
+          <td class="text-center">{{index}}</td>
+          <td class="bold">{{name}}</td>
+          <td>{{typeIdentityCard}}-{{identityCard}}</td>
+          <td>[ ] C.I. / Partida de Nacimiento &nbsp;&nbsp; [ ] Ficha</td>
+        </tr>
+        {{/each}}
+      </tbody>
+    </table>
+
+    <div class="signature-container" style="margin-top: 40px;">
+      <div class="signature-box">
+        <strong>POR SIRCA (ASESOR)</strong><br>
+        <span>{{#if advisorName}}{{advisorName}}{{else}}-{{/if}}</span>
+      </div>
+      <div class="signature-box">
+        <strong>LA CONTRATANTE (REPRESENTANTE LEGAL)</strong><br>
+        <span>{{#if titular.legalRepresentative}}{{titular.legalRepresentative}}{{else}}{{titular.name}}{{/if}}</span>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -1,0 +1,111 @@
+import {
+  Check,
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+} from 'typeorm';
+import { decimalTransformer } from '../../common/transformers/decimal.transformer';
+import type { InventoryBatch } from './inventory-batch.entity';
+import type { InventoryProductVariant } from './inventory-product-variant.entity';
+
+export enum InventoryMovementType {
+  ENTRY_INITIAL = 'ENTRY_INITIAL',
+  ENTRY_PURCHASE = 'ENTRY_PURCHASE',
+  ENTRY_ADJUSTMENT = 'ENTRY_ADJUSTMENT',
+  ENTRY_RETURN = 'ENTRY_RETURN',
+  QUARANTINE_IN = 'QUARANTINE_IN',
+  QUARANTINE_OUT = 'QUARANTINE_OUT',
+  EXIT_NURSING_APPLICATION = 'EXIT_NURSING_APPLICATION',
+  EXIT_DISPENSATION = 'EXIT_DISPENSATION',
+  EXIT_EVENTUALITY = 'EXIT_EVENTUALITY',
+  EXIT_ADJUSTMENT = 'EXIT_ADJUSTMENT',
+  EXIT_EXPIRED = 'EXIT_EXPIRED',
+}
+
+@Entity('inventory_movements')
+@Index('IDX_inv_movements_variant_id', ['variantId'])
+@Index('IDX_inv_movements_batch_id', ['batchId'])
+@Index('IDX_inv_movements_eventuality_id', ['eventualityId'])
+@Index('IDX_inv_movements_user_id', ['performedByUserId'])
+@Index('IDX_inv_movements_created_type', ['createdAt', 'movementType'])
+@Check('CHK_inv_movements_quantity', '"quantity" > 0')
+@Check('CHK_inv_movements_stock_before', '"stock_before" >= 0')
+@Check('CHK_inv_movements_stock_after', '"stock_after" >= 0')
+@Check('CHK_inv_movements_unit_cost', '"unit_cost" >= 0')
+@Check(
+  'CHK_inv_movements_type',
+  `"movement_type" IN ('ENTRY_INITIAL', 'ENTRY_PURCHASE', 'ENTRY_ADJUSTMENT', 'ENTRY_RETURN', 'QUARANTINE_IN', 'QUARANTINE_OUT', 'EXIT_NURSING_APPLICATION', 'EXIT_DISPENSATION', 'EXIT_EVENTUALITY', 'EXIT_ADJUSTMENT', 'EXIT_EXPIRED')`,
+)
+export class InventoryMovement {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid', name: 'variant_id' })
+  variantId: string;
+
+  @ManyToOne('InventoryProductVariant', { nullable: false, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'variant_id', foreignKeyConstraintName: 'FK_inv_movements_variant' })
+  variant?: InventoryProductVariant;
+
+  @Column({ type: 'uuid', nullable: true, name: 'batch_id' })
+  batchId?: string | null;
+
+  @ManyToOne('InventoryBatch', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'batch_id', foreignKeyConstraintName: 'FK_inv_movements_batch' })
+  batch?: InventoryBatch | null;
+
+  @Column({ type: 'varchar', length: 40, name: 'movement_type' })
+  movementType: InventoryMovementType;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    transformer: decimalTransformer,
+  })
+  quantity: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    name: 'stock_before',
+    transformer: decimalTransformer,
+  })
+  stockBefore: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 3,
+    name: 'stock_after',
+    transformer: decimalTransformer,
+  })
+  stockAfter: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 2,
+    default: 0,
+    name: 'unit_cost',
+    transformer: decimalTransformer,
+  })
+  unitCost: number;
+
+  @Column({ type: 'uuid', nullable: true, name: 'eventuality_id' })
+  eventualityId?: string | null;
+
+  @Column({ type: 'uuid', nullable: true, name: 'performed_by_user_id' })
+  performedByUserId?: string | null;
+
+  @Column({ type: 'text', nullable: true, name: 'reason_or_notes' })
+  reasonOrNotes?: string | null;
+
+  @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
+  createdAt: Date;
+}

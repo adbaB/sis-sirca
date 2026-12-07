@@ -1,7 +1,9 @@
+import 'reflect-metadata';
 import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AwsService } from '../aws.service';
-import { FilesController } from './aws.controller';
+import { FilesController, receiptFileFilter } from './aws.controller';
+import { PERMISSIONS_KEY } from '../../auth/decorators';
 
 describe('FilesController', () => {
   let controller: FilesController;
@@ -26,6 +28,37 @@ describe('FilesController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('RBAC permissions and fileFilter', () => {
+    it('requires upload permissions on POST /files/upload-receipt', () => {
+      const perms = Reflect.getMetadata(PERMISSIONS_KEY, FilesController.prototype.uploadReceipt);
+      expect(perms).toEqual([
+        'create:advisor-payments',
+        'create:payments',
+        'create:contracts',
+        'update:contracts',
+        'update:eventualities',
+      ]);
+    });
+
+    it.each(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp'])(
+      'accepts allowed mimetype %s',
+      (mimetype) => {
+        const cb = jest.fn();
+        receiptFileFilter({}, { mimetype } as Express.Multer.File, cb);
+        expect(cb).toHaveBeenCalledWith(null, true);
+      },
+    );
+
+    it.each(['text/html', 'application/javascript', 'image/svg+xml', 'application/x-msdownload'])(
+      'rejects disallowed mimetype %s with BadRequestException',
+      (mimetype) => {
+        const cb = jest.fn();
+        receiptFileFilter({}, { mimetype } as Express.Multer.File, cb);
+        expect(cb).toHaveBeenCalledWith(expect.any(BadRequestException), false);
+      },
+    );
   });
 
   describe('uploadReceipt', () => {

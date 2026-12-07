@@ -15,16 +15,13 @@ import { UpdatePlanServiceDto } from '../dto/update-plan-service.dto';
 import { MedicalService } from '../entities/medical-service.entity';
 import { PlanService, PlanServiceLimitType } from '../entities/plan-service.entity';
 import { Plan } from '../entities/plan.entity';
+import {
+  filterAndGroupPlanServices,
+  GroupedCategoryServices,
+  PlanServiceFilterOptions,
+} from '../helpers/plan-service-filter.helper';
 
-export interface GroupedCategoryServices {
-  category: {
-    id: string;
-    code: string;
-    name: string;
-    description?: string | null;
-  };
-  services: PlanService[];
-}
+export type { GroupedCategoryServices };
 
 @Injectable()
 export class PlanServicesService {
@@ -40,27 +37,17 @@ export class PlanServicesService {
   ) {}
 
   private getPlanServiceRepo(): Repository<PlanService> {
-    const qr = getQueryRunnerSafe();
-    if (qr?.manager) {
-      return qr.manager.getRepository(PlanService);
-    }
-    return this.planServicesRepository;
+    return getQueryRunnerSafe()?.manager?.getRepository(PlanService) ?? this.planServicesRepository;
   }
 
   private getPlanRepo(): Repository<Plan> {
-    const qr = getQueryRunnerSafe();
-    if (qr?.manager) {
-      return qr.manager.getRepository(Plan);
-    }
-    return this.plansRepository;
+    return getQueryRunnerSafe()?.manager?.getRepository(Plan) ?? this.plansRepository;
   }
 
   private getMedicalServiceRepo(): Repository<MedicalService> {
-    const qr = getQueryRunnerSafe();
-    if (qr?.manager) {
-      return qr.manager.getRepository(MedicalService);
-    }
-    return this.medicalServicesRepository;
+    return (
+      getQueryRunnerSafe()?.manager?.getRepository(MedicalService) ?? this.medicalServicesRepository
+    );
   }
 
   private validateLimits(
@@ -248,6 +235,7 @@ export class PlanServicesService {
   async findByPlan(
     planId: string,
     grouped = false,
+    filters?: Omit<PlanServiceFilterOptions, 'grouped'>,
   ): Promise<PlanService[] | GroupedCategoryServices[]> {
     const plan = await this.verifyPlanExists(planId);
 
@@ -271,34 +259,12 @@ export class PlanServicesService {
       this.resolveServicePricing(ps, plan, globalFactor),
     );
 
-    if (!grouped) {
-      return resolvedServices;
-    }
-
-    const categoryMap = new Map<string, GroupedCategoryServices>();
-
-    for (const ps of resolvedServices) {
-      const category = ps.medicalService?.category;
-      if (!category) {
-        continue;
-      }
-
-      if (!categoryMap.has(category.id)) {
-        categoryMap.set(category.id, {
-          category: {
-            id: category.id,
-            code: category.code,
-            name: category.name,
-            description: category.description,
-          },
-          services: [],
-        });
-      }
-
-      categoryMap.get(category.id)!.services.push(ps);
-    }
-
-    return Array.from(categoryMap.values());
+    return filterAndGroupPlanServices(resolvedServices, {
+      grouped,
+      search: filters?.search,
+      serviceType: filters?.serviceType,
+      categoryId: filters?.categoryId,
+    });
   }
 
   async findOne(planId: string, planServiceId: string): Promise<PlanService> {

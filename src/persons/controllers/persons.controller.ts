@@ -8,9 +8,11 @@ import {
   ParseEnumPipe,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { RequirePermissions } from '../../auth/decorators';
 import { CreatePersonDto } from '../dto/create-person.dto';
+import { QueryPersonBenefitsDto } from '../dto/query-person-benefits.dto';
 import { TypeIdentityCard } from '../entities/person.entity';
 import { PersonBenefitsService } from '../services/person-benefits.service';
 import { PersonsService } from '../services/persons.service';
@@ -48,20 +50,37 @@ export class PersonsController {
   }
 
   @Get(':id/benefits')
-  @RequirePermissions('read:persons', 'read:contracts')
-  getPersonBenefits(@Param('id', ParseUUIDPipe) id: string) {
-    return this.personBenefitsService.getPersonBenefits(id);
+  @RequirePermissions(
+    'read:persons',
+    'read:contracts',
+    'read:eventualities',
+    'create:eventualities',
+    'create:advisor-payments',
+    'attend:aps',
+    'attend:consultations',
+    'audit:medical',
+  )
+  getPersonBenefits(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query?: QueryPersonBenefitsDto,
+  ) {
+    const hasQuery = Boolean(
+      query?.contractPersonId || query?.search || query?.serviceType || query?.categoryId,
+    );
+    return hasQuery
+      ? this.personBenefitsService.getPersonBenefits(id, query)
+      : this.personBenefitsService.getPersonBenefits(id);
   }
 
   @Get(':id')
   @RequirePermissions('read:contracts', 'read:persons')
-  findOne(@Param('id') id: string) {
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.personsService.findOne(id);
   }
 
   @Delete(':id')
   @RequirePermissions('delete:contracts', 'delete:persons')
-  remove(@Param('id') id: string) {
+  remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.personsService.remove(id);
   }
 }

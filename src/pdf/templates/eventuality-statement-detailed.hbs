@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Estado de Cuenta de Eventualidades - Detallado</title>
+  <style>
+    :root {
+      --primary: #1d9e11;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --bg-alt: #f8fafc;
+      --green-bg: #e8f5e9;
+      --green-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: var(--text); margin: 0; padding: 0; font-size: 9.5px; }
+    .page-container { width: 100%; padding: 16px 20px; }
+    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid var(--primary); padding-bottom: 10px; margin-bottom: 12px; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
+    .header-logo { height: 40px; width: auto; object-fit: contain; }
+    .header h1 { color: var(--primary); margin: 0; font-size: 16px; font-weight: 700; }
+    .header-subtitle { color: var(--muted); font-size: 10px; margin: 2px 0 0 0; }
+    .header-right { text-align: right; font-size: 9px; color: var(--muted); }
+    .header-right p { margin: 2px 0; }
+    .filter-chip { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: 5px 10px; margin-bottom: 12px; font-size: 9px; color: #334155; }
+    .period-block { margin-bottom: 16px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; page-break-inside: avoid; }
+    .period-bar { background: var(--primary); color: #ffffff; padding: 7px 10px; display: flex; justify-content: space-between; align-items: center; font-size: 9.5px; font-weight: 700; }
+    .period-kpis { background: var(--green-bg); color: var(--green-text); padding: 5px 10px; display: flex; gap: 16px; font-size: 8.5px; border-bottom: 1px solid var(--border); }
+    .report-table { width: 100%; border-collapse: collapse; }
+    .report-table th, .report-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); font-size: 8.2px; }
+    .report-table th { background: #f1f5f9; color: #334155; font-weight: 700; text-align: center; }
+    .evt-row td { background: #ffffff; font-weight: 700; }
+    .mov-row td { background: var(--bg-alt); color: #334155; }
+    .balance-cell { background: #f0fdf4 !important; color: var(--green-text); font-weight: 700; }
+    .text-right { text-align: right !important; }
+    .text-center { text-align: center !important; }
+    .reconciliation { background: #f8fafc; padding: 6px 10px; font-size: 8.5px; color: #334155; border-top: 2px solid var(--primary); display: flex; justify-content: space-between; font-weight: 600; }
+    .grand-total { background: var(--primary); color: #ffffff; padding: 8px 12px; border-radius: 6px; display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 700; margin-top: 10px; }
+    .empty-msg { text-align: center; padding: 14px; color: var(--muted); font-style: italic; }
+    .footer { border-top: 1px solid var(--border); padding-top: 8px; display: flex; justify-content: space-between; font-size: 8.5px; color: var(--muted); margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="header">
+      <div class="header-left">
+        {{#if logo}}<img src="{{ logo }}" alt="Logo SIRCA" class="header-logo">{{/if}}
+        <div>
+          <h1>SIRCA - Plan de Salud</h1>
+          <p class="header-subtitle">Estado de Cuenta de Eventualidades (Modalidad Detallada)</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <p><strong>Períodos:</strong> {{ grandTotals.totalPeriods }} | <strong>Eventualidades:</strong> {{ grandTotals.totalEventualities }} | <strong>Movimientos:</strong> {{ grandTotals.totalMovements }}</p>
+        <p><strong>Generado:</strong> {{ generatedAt }}</p>
+      </div>
+    </div>
+
+    <div class="filter-chip"><strong>Alcance / Filtros:</strong> {{ filtersSummary }}</div>
+
+    {{#if hasBlocks}}
+      {{#each blocks}}
+        <div class="period-block">
+          <div class="period-bar">
+            <span>{{ this.contractCode }} · {{ this.personName }} ({{ this.identityCard }}) · {{ this.roleLabel }}</span>
+            <span>{{ this.planName }} · {{ this.periodLabel }} ({{ this.statusLabel }})</span>
+          </div>
+          <div class="period-kpis">
+            <span><strong>Inicial:</strong> ${{ this.initialCoverageFmt }}</span>
+            <span><strong>Apertura Ventana:</strong> ${{ this.openingBalanceFmt }}</span>
+            <span><strong>Reservado:</strong> ${{ this.reservedCoverageFmt }}</span>
+            <span><strong>Consumido:</strong> ${{ this.consumedCoverageFmt }}</span>
+            <span><strong>Disponible Actual:</strong> ${{ this.remainingCoverageFmt }}</span>
+          </div>
+          <table class="report-table">
+            <thead>
+              <tr>
+                <th>Nivel / Siniestro</th>
+                <th>Fecha</th>
+                <th>Tipo / Categoría</th>
+                <th>Clínica / Médico / Descripción</th>
+                <th>Estado / Límite</th>
+                <th class="text-right">Costo Total</th>
+                <th class="text-right">Cobertura / Deducción</th>
+                <th class="text-right">Reservado</th>
+                <th class="text-right">Exc. Paciente</th>
+                <th class="text-right">Saldo Restante</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{#if this.hasEventualities}}
+                {{#each this.eventualities}}
+                  <tr class="evt-row">
+                    <td>{{ this.claimNumber }}</td>
+                    <td class="text-center">{{ this.dateFormatted }}</td>
+                    <td>{{ this.typeLabel }}</td>
+                    <td>{{ this.providerLabel }}</td>
+                    <td class="text-center">{{ this.statusLabel }}</td>
+                    <td class="text-right">${{ this.totalCostFmt }}</td>
+                    <td class="text-right">${{ this.totalCoveredFmt }}</td>
+                    <td class="text-right">${{ this.reservedFmt }}</td>
+                    <td class="text-right">${{ this.patientExcessFmt }}</td>
+                    <td class="text-right balance-cell">${{ this.closingBalanceFmt }}</td>
+                  </tr>
+                  {{#each this.movements}}
+                    <tr class="mov-row">
+                      <td style="padding-left:14px;">&#8627; Movimiento</td>
+                      <td class="text-center">{{ this.dateFormatted }}</td>
+                      <td>{{ this.categoryLabel }}</td>
+                      <td>{{ this.description }}</td>
+                      <td class="text-center">Límite: {{ this.consumesLimitLabel }}</td>
+                      <td class="text-right">${{ this.costAmountFmt }}</td>
+                      <td class="text-right">${{ this.deductedFmt }}</td>
+                      <td class="text-center">-</td>
+                      <td class="text-center">-</td>
+                      <td class="text-right balance-cell">${{ this.runningBalanceFmt }}</td>
+                    </tr>
+                  {{/each}}
+                {{/each}}
+              {{else}}
+                <tr><td colspan="10" class="empty-msg">Sin eventualidades registradas para los filtros seleccionados en este período.</td></tr>
+              {{/if}}
+            </tbody>
+          </table>
+          <div class="reconciliation">
+            <span>Conciliación Período: Cobertura Inicial ${{ this.initialCoverageFmt }} | Apertura ${{ this.openingBalanceFmt }}</span>
+            <span>Deducido Movs: ${{ this.totalDeductedFmt }} | Reserva Activa: ${{ this.reservedCoverageFmt }} | Disponible Actual: ${{ this.remainingCoverageFmt }}</span>
+          </div>
+        </div>
+      {{/each}}
+
+      <div class="grand-total">
+        <span>TOTAL GENERAL ({{ grandTotals.totalEventualities }} eventualidades · {{ grandTotals.totalMovements }} movimientos)</span>
+        <span>Costo: ${{ grandTotals.totalCostFmt }} | Cubierto: ${{ grandTotals.totalCoveredFmt }} | Reservado: ${{ grandTotals.totalReservedFmt }} | Exc. Paciente: ${{ grandTotals.totalPatientExcessFmt }}</span>
+      </div>
+    {{else}}
+      <div class="empty-msg">No se encontraron períodos de cobertura para los filtros seleccionados.</div>
+    {{/if}}
+
+    <div class="footer">
+      <span>SIRCA - Sistema Integral de Gestión de Planes de Salud</span>
+      <span>Estado de cuenta contable de cobertura (excluye ítems de consumo y diagnósticos clínicos)</span>
+    </div>
+  </div>
+</body>
+</html>

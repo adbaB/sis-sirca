@@ -1,10 +1,18 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, Logger } from '@nestjs/common';
 import { MetaWhatsappService } from './meta-whatsapp.service';
 import { UserState } from '../interfaces/userState.interface';
 import { ChatbotStateService } from './chatbot-state.service';
 import { Steps } from '../enums/steps.enum';
 import { MetaMessage, MetaStatus, WebhookBody } from '../interfaces/webhook.interface';
 import { IStepHandler } from '../steps/step-handler.interface';
+import { EventualitiesService } from '../../eventualities/services/eventualities.service';
+import {
+  buildPaymentCaptureState,
+  extractIncomingMetaText,
+  formatEventualityDecisionMessage,
+} from '../helpers/chatbot-message.helper';
+import { buildGreetingMenuButtons } from '../helpers/whatsapp-flow-payload.helper';
+import { ChatbotConsultationService } from './chatbot-consultation.service';
 
 @Injectable()
 export class ChatbotService {
@@ -14,6 +22,9 @@ export class ChatbotService {
     private readonly metaWhatsappService: MetaWhatsappService,
     private readonly stateService: ChatbotStateService,
     @Inject('STEP_HANDLERS') private readonly stepHandlers: IStepHandler[],
+    @Inject(forwardRef(() => EventualitiesService))
+    private readonly eventualitiesService: EventualitiesService,
+    private readonly chatbotConsultationService: ChatbotConsultationService,
   ) {}
 
   async handleIncomingMessage(body: WebhookBody): Promise<void> {
@@ -53,7 +64,7 @@ export class ChatbotService {
       }
 
       const fromNumber = message.from;
-      const incomingText = this.extractText(message);
+      const incomingText = extractIncomingMetaText(message);
 
       let state: UserState | null = await this.stateService.getState(fromNumber);
 
@@ -65,6 +76,18 @@ export class ChatbotService {
           state = { step: Steps.AWAITING_FLOW_INTERACTION };
         }
         return this.handleFlowCompletion(fromNumber, message, state);
+      }
+
+      // ── PRIORITY: Eventuality Approval / Rejection via WhatsApp ──
+      const buttonPayload = message.button?.payload || '';
+      if (
+        incomingText?.startsWith('APPROVE_') ||
+        incomingText?.startsWith('REJECT_') ||
+        buttonPayload.startsWith('APPROVE_') ||
+        buttonPayload.startsWith('REJECT_')
+      ) {
+        const payload = buttonPayload || incomingText;
+        return this.handleEventualityApprovalAction(fromNumber, payload);
       }
 
       // If no state or user wants to restart, initialize state.
@@ -95,6 +118,18 @@ export class ChatbotService {
         return this.initPaymentFlow(fromNumber, state);
       }
 
+      if (incomingText === 'agendar_consulta') {
+        return this.chatbotConsultationService.initConsultationFlow(fromNumber);
+      }
+
+      if (state.step === Steps.AWAITING_CONSULTATION_FLOW_INTERACTION) {
+        await this.metaWhatsappService.sendMessage(
+          fromNumber,
+          'Completa el formulario de consulta médica en WhatsApp o escribe *"Hola"* para volver al menú principal.',
+        );
+        return;
+      }
+
       const handler = this.stepHandlers.find((h) => h.canHandle(state!.step));
       if (handler) {
         // If the message has no text, no interactive reply, and no image, and it's not AWAITING_CAPTURE
@@ -121,10 +156,36 @@ export class ChatbotService {
     }
   }
 
-  private extractText(message: MetaMessage): string {
-    if (message.text?.body) return message.text.body.trim();
-    if (message.interactive?.button_reply?.id) return message.interactive.button_reply.id;
-    return '';
+  private async handleEventualityApprovalAction(
+    fromNumber: string,
+    payload: string,
+  ): Promise<void> {
+    const isApprove = payload.startsWith('APPROVE_');
+    const eventualityId = payload.replace(isApprove ? 'APPROVE_' : 'REJECT_', '').trim();
+
+    try {
+      const entity = isApprove
+        ? await this.eventualitiesService.approveEmergency(eventualityId, {
+            userId: `WHATSAPP:${fromNumber}`,
+          })
+        : await this.eventualitiesService.rejectEmergency(
+            eventualityId,
+            { reason: 'Rechazado por el coordinador vía WhatsApp.' },
+            { userId: `WHATSAPP:${fromNumber}` },
+          );
+      await this.metaWhatsappService.sendMessage(
+        fromNumber,
+        formatEventualityDecisionMessage(isApprove, entity),
+      );
+    } catch (error) {
+      this.logger.error(
+        `Error procesando acción de eventualidad desde WhatsApp: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      await this.metaWhatsappService.sendMessage(
+        fromNumber,
+        `⚠️ No se pudo procesar la acción: ${error instanceof Error ? error.message : 'Error desconocido'}. Puede que la eventualidad ya haya sido gestionada previamente.`,
+      );
+    }
   }
 
   private async handleGreeting(phone: string) {
@@ -132,16 +193,24 @@ export class ChatbotService {
     await this.metaWhatsappService.sendInteractiveMessage(
       phone,
       '¡Hola! Soy Helena de SIRCA Plan de Salud. ✨ Qué gusto saludarte, ¿en qué puedo apoyarte hoy?',
-      [
-        { type: 'reply', reply: { id: 'info_planes', title: 'Ver planes 📋' } },
-        { type: 'reply', reply: { id: 'realizar_pago', title: 'Pagar mi Plan 💳' } },
-      ],
+      buildGreetingMenuButtons(),
     );
   }
   private async handleStatusError(status: MetaStatus) {
     const recipientId = status.recipient_id;
-
     const recipientState: UserState | null = await this.stateService.getState(recipientId);
+
+    if (
+      recipientState?.step === Steps.AWAITING_CONSULTATION_FLOW_INTERACTION &&
+      recipientState.consultation_flow_message_id === status.id
+    ) {
+      await this.stateService.clearState(recipientId);
+      await this.metaWhatsappService.sendMessage(
+        recipientId,
+        'Tuvimos problemas para enviar el formulario de consulta médica. Escribe *"Hola"* para intentar nuevamente.',
+      );
+      return;
+    }
 
     // Only initiate manual fallback if we specifically failed to send/deliver the Flow message
     if (
@@ -170,18 +239,11 @@ export class ChatbotService {
       // Extraemos el JSON que devuelve el formulario de Meta al completarse
       const flowData = JSON.parse(message.interactive!.nfm_reply!.response_json);
 
-      // Mapeamos la respuesta del flujo a nuestro estado
-      const updatedState: UserState = {
-        ...state,
-        step: Steps.AWAITING_CAPTURE,
-        selected_invoices: flowData.selected_invoices,
-        payment_method: flowData.payment_method,
-        total_amount: flowData.total_amount,
-        identity_card: flowData.doc_number || undefined,
-        type_identity_card: flowData.doc_type || undefined,
-      };
+      if (state.flow_type === 'CONSULTATION' || flowData.flow_kind === 'consultation') {
+        return this.chatbotConsultationService.completeConsultationFromFlow(phone, flowData);
+      }
 
-      await this.stateService.setState(phone, updatedState);
+      await this.stateService.setState(phone, buildPaymentCaptureState(state, flowData));
 
       await this.metaWhatsappService.sendMessage(
         phone,

@@ -9,6 +9,7 @@ import { EmailService } from '../../email/email.service';
 import { Invoice, InvoiceStatus } from '../../billing/invoices/entities/invoice.entity';
 import { formatDateES, getCaracasNow } from '../../common/utils/date.util';
 import { generateRequestId, requestContextStorage } from '../../common/context/request-context';
+import { isBillingExemptContract } from '../helpers/staff-contract.helper';
 
 interface InactivatedContractInfo {
   contractCode: string;
@@ -52,6 +53,7 @@ export class ContractInactivationCron {
       const contracts = await this.contractRepository.find({
         where: {
           status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+          isInternalStaff: false,
           ...(lastId ? { id: MoreThan(lastId) } : {}),
         },
         relations: ['contractPersons', 'contractPersons.person'],
@@ -86,6 +88,9 @@ export class ContractInactivationCron {
     contract: Contract,
     today: string,
   ): Promise<InactivatedContractInfo | null> {
+    if (isBillingExemptContract(contract)) {
+      return null;
+    }
     const queryRunner = this.dataSource.createQueryRunner();
 
     return requestContextStorage.run(

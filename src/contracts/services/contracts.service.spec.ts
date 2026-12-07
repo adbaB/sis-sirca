@@ -7,6 +7,7 @@ import { ContractReactivationService } from './contract-reactivation.service';
 import { ContractPdfService } from './contract-pdf.service';
 import { ContractStatisticsService } from './contract-statistics.service';
 import { ContractsService } from './contracts.service';
+import { ContractSuspensionService } from './contract-suspension.service';
 import { HealthExclusionsService } from './health-exclusions.service';
 import { ContractAttachmentService } from './contract-attachment.service';
 import { ContractQueryRepository } from '../repositories/contract-query.repository';
@@ -38,6 +39,7 @@ describe('ContractsService (Facade)', () => {
   let queryRepository: jest.Mocked<ContractQueryRepository>;
   let healthExclusionsService: jest.Mocked<HealthExclusionsService>;
   let attachmentService: jest.Mocked<ContractAttachmentService>;
+  let suspensionService: jest.Mocked<ContractSuspensionService>;
 
   const mockContract = {
     id: 'contract-uuid-1',
@@ -170,6 +172,12 @@ describe('ContractsService (Facade)', () => {
             }),
           },
         },
+        {
+          provide: ContractSuspensionService,
+          useValue: {
+            suspendManual: jest.fn().mockResolvedValue(mockContract),
+          },
+        },
       ],
     }).compile();
 
@@ -184,6 +192,7 @@ describe('ContractsService (Facade)', () => {
     queryRepository = module.get(ContractQueryRepository);
     healthExclusionsService = module.get(HealthExclusionsService);
     attachmentService = module.get(ContractAttachmentService);
+    suspensionService = module.get(ContractSuspensionService);
   });
 
   it('should be defined', () => {
@@ -256,6 +265,15 @@ describe('ContractsService (Facade)', () => {
       const dto: InactivateContractDto = { reason: 'Mora' };
       const res = await service.inactivate('contract-uuid-1', dto);
       expect(lifecycleService.inactivate).toHaveBeenCalledWith('contract-uuid-1', dto);
+      expect(res).toEqual(mockContract);
+    });
+
+    it('suspend should delegate to suspensionService.suspendManual', async () => {
+      const res = await service.suspend('contract-uuid-1', { reason: 'Mora manual' });
+      expect(suspensionService.suspendManual).toHaveBeenCalledWith(
+        'contract-uuid-1',
+        'Mora manual',
+      );
       expect(res).toEqual(mockContract);
     });
 

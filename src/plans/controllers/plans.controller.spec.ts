@@ -209,6 +209,24 @@ describe('PlansController', () => {
       expect(planServicesService.findByPlan).toHaveBeenCalledWith('plan-1', true);
       expect(result).toEqual([]);
     });
+
+    it('should pass search, serviceType, and categoryId filters when provided', async () => {
+      const planServicesService = controller['planServicesService'];
+      jest.spyOn(planServicesService, 'findByPlan').mockResolvedValue([]);
+
+      const result = await controller.findServices('plan-1', {
+        grouped: false,
+        search: 'lab',
+        categoryId: 'cat-1',
+      });
+
+      expect(planServicesService.findByPlan).toHaveBeenCalledWith('plan-1', false, {
+        search: 'lab',
+        serviceType: undefined,
+        categoryId: 'cat-1',
+      });
+      expect(result).toEqual([]);
+    });
   });
 
   describe('findService', () => {

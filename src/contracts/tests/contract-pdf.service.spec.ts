@@ -5,6 +5,7 @@ import { AwsService } from '../../aws/aws.service';
 import { PdfService } from '../../pdf/services/pdf.service';
 import { PersonRole } from '../entities/contract-person.entity';
 import { Contract, ContractStatus } from '../entities/contract.entity';
+import { ContractType } from '../enums/contract-type.enum';
 import { ContractPdfService } from '../services/contract-pdf.service';
 
 describe('ContractPdfService', () => {
@@ -17,10 +18,12 @@ describe('ContractPdfService', () => {
     id: 'contract-1',
     code: 'SIR-001-00001',
     status: ContractStatus.ACTIVE,
+    contractType: ContractType.INDIVIDUAL,
     monthlyAmount: 100,
     retentionPercentage: 0,
     advisorCommission: 0,
     excludeFromNextBilling: false,
+    isInternalStaff: false,
     affiliationDate: new Date('2026-08-01'),
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
@@ -344,6 +347,59 @@ describe('ContractPdfService', () => {
             coverage: '15,000.00',
             monthlyCost: '120.00',
           }),
+        }),
+      );
+    });
+
+    it('should route CORPORATE contracts to contract-corporate template', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        ...mockContract,
+        code: 'SIR-CORP-001',
+        contractType: ContractType.CORPORATE,
+        cutoffDay: 15,
+        retentionPercentage: 2,
+        contractPersons: [
+          {
+            id: 'cp-corp-tit',
+            role: PersonRole.TITULAR,
+            isBillingOwner: true,
+            person: {
+              id: 'p-corp',
+              name: 'Empresa Demo C.A.',
+              typeIdentityCard: 'J',
+              identityCard: '301234567',
+              legalRepresentative: 'María González',
+            },
+          } as unknown as NonNullable<Contract['contractPersons']>[0],
+          {
+            id: 'cp-corp-emp',
+            role: PersonRole.AFILIADO,
+            relationship: 'OTRO',
+            plan: { id: 'plan-1', name: 'Plan Corporativo', coverage: 8000, amount: 60 },
+            person: {
+              id: 'p-emp',
+              name: 'Empleado Uno',
+              typeIdentityCard: 'V',
+              identityCard: '19222333',
+              birthDate: new Date('1991-04-10'),
+              gender: true,
+              weight: 70,
+              height: 1.75,
+            },
+          } as unknown as NonNullable<Contract['contractPersons']>[0],
+        ],
+      } as unknown as Contract);
+
+      const res = await service.generateContractPdfBuffer('contract-corp');
+
+      expect(res).toBeInstanceOf(Buffer);
+      expect(pdfService.generatePdf).toHaveBeenCalledWith(
+        'contract-corporate',
+        expect.objectContaining({
+          contractCode: 'SIR-CORP-001',
+          contractType: ContractType.CORPORATE,
+          cutoffDay: 15,
+          retentionPercentageFormatted: '2.00',
         }),
       );
     });

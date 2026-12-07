@@ -33,6 +33,7 @@ export default registerAs('config', () => {
       accessToken: process.env.META_ACCESS_TOKEN,
       phoneNumberId: process.env.META_PHONE_NUMBER_ID,
       flowId: process.env.META_FLOW_ID,
+      consultationFlowId: process.env.META_CONSULTATION_FLOW_ID,
       verifyToken: process.env.META_VERIFY_TOKEN,
       flowPrivateKey: process.env.META_FLOW_PRIVATE_KEY?.replace(/\\n/g, '\n'),
       flowPassphrase: process.env.META_FLOW_PASSPHRASE,
