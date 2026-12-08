@@ -158,18 +158,42 @@ export class ContractAffiliationService {
       }
     }
 
-    // 6. Verificar si proviene de un contrato INACTIVO -> registrar CAMBIO_CONTRATO y softRemove
-    const { affiliationReason } = await migrateFromInactiveContracts(
-      manager,
-      person,
-      contract.code,
-    );
+    // 6. Verificar si proviene de un contrato INACTIVO -> registrar CAMBIO_CONTRATO y softRemove (solo para AFILIADO)
+    let affiliationReason: string | null = null;
+    if (resolvedRole === PersonRole.AFILIADO) {
+      const migration = await migrateFromInactiveContracts(manager, person, contract.code);
+      affiliationReason = migration.affiliationReason;
+    }
 
     const resolvedAffiliationDate =
       affiliationDate ?? contract.affiliationDate ?? getCaracasNow().toISODate()!;
 
-    // Si el nuevo afiliado es marcado como titular de factura, desmarcar a los anteriores
-    if (isBillingOwner) {
+    let resolvedIsBillingOwner = isBillingOwner ?? false;
+
+    // Validar regla de negocio: si ya posee un TITULAR activo, solo se permite reemplazarlo explícitamente
+    if (resolvedRole === PersonRole.TITULAR) {
+      const existingTitular = await cpRepo.findOne({
+        where: { contract: { id: contractId }, role: PersonRole.TITULAR, deletedAt: IsNull() },
+      });
+      if (existingTitular) {
+        if (!dto.replaceTitular) {
+          throw new BadRequestException(
+            'El contrato ya posee un titular activo. No está permitido cambiar el titular ni agregar otro titular en este contrato.',
+          );
+        }
+
+        if (existingTitular.isBillingOwner) {
+          resolvedIsBillingOwner = true;
+          existingTitular.isBillingOwner = false;
+          await manager.save(ContractPerson, existingTitular);
+        }
+
+        await cpRepo.softRemove(existingTitular);
+      }
+    }
+
+    // Si el nuevo integrante es marcado (o hereda) como titular de factura, desmarcar a los anteriores
+    if (resolvedIsBillingOwner) {
       const currentBillingOwners = await manager.find(ContractPerson, {
         where: { contract: { id: contractId }, isBillingOwner: true, deletedAt: IsNull() },
       });
@@ -188,24 +212,12 @@ export class ContractAffiliationService {
         .execute();
     }
 
-    // Validar regla de negocio: no se permite agregar otro TITULAR si el contrato ya posee uno
-    if (resolvedRole === PersonRole.TITULAR) {
-      const existingTitular = await cpRepo.findOne({
-        where: { contract: { id: contractId }, role: PersonRole.TITULAR, deletedAt: IsNull() },
-      });
-      if (existingTitular) {
-        throw new BadRequestException(
-          'El contrato ya posee un titular activo. No está permitido cambiar el titular ni agregar otro titular en este contrato.',
-        );
-      }
-    }
-
     // 7. Crear y guardar ContractPerson
     const contractPerson = cpRepo.create({
       contract,
       person,
       role: resolvedRole,
-      isBillingOwner: isBillingOwner ?? false,
+      isBillingOwner: resolvedIsBillingOwner,
       relationship,
       plan: resolvedRole === PersonRole.AFILIADO ? plan : null,
       affiliationDate: resolvedAffiliationDate,
