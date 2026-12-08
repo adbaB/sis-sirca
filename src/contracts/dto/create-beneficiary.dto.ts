@@ -7,6 +7,7 @@ import {
   IsUUID,
   IsOptional,
   IsArray,
+  ValidateIf,
   ValidateNested,
   IsNumber,
 } from 'class-validator';
@@ -37,9 +38,10 @@ export class CreateBeneficiaryDto {
   @IsOptional()
   gender?: boolean;
 
+  @ValidateIf((o: CreateBeneficiaryDto) => o.role !== PersonRole.TITULAR)
   @IsUUID()
-  @IsNotEmpty()
-  planId: string;
+  @IsNotEmpty({ message: 'Se requiere un plan para afiliar a una persona a este contrato.' })
+  planId?: string;
 
   @IsEnum(PersonRole)
   @IsNotEmpty()
@@ -55,6 +57,10 @@ export class CreateBeneficiaryDto {
   @IsBoolean()
   @IsNotEmpty()
   isBillingOwner: boolean;
+
+  @IsBoolean()
+  @IsOptional()
+  replaceTitular?: boolean;
 
   @IsUUID()
   @IsOptional()

@@ -1,6 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { DataSource, Repository } from 'typeorm';
 import { InvoiceService } from '../../billing/invoices/services/invoice.service';
 import { Person, PersonStatus, TypeIdentityCard } from '../../persons/entities/person.entity';
@@ -377,6 +379,116 @@ describe('ContractAffiliationService', () => {
       await expect(
         service.addBeneficiary('contract-1', { ...dto, role: PersonRole.TITULAR }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should allow adding an existing person as TITULAR without planId when contract has no titular', async () => {
+      const mockContractRepo = {
+        findOne: jest.fn().mockResolvedValue(mockContract),
+        update: jest.fn().mockResolvedValue(true),
+      };
+      let capturedCp: Record<string, unknown> = {};
+      const mockCpRepo = {
+        findOne: jest.fn().mockResolvedValue(null),
+        find: jest.fn().mockResolvedValue([]),
+        create: jest.fn().mockImplementation((val) => {
+          capturedCp = val;
+          return { id: 'cp-titular-new', ...val };
+        }),
+        save: jest.fn().mockImplementation(async (val) => val),
+      };
+      const mockHistoryRepo = {
+        create: jest.fn().mockImplementation((val) => val),
+        save: jest.fn().mockResolvedValue(true),
+      };
+
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Contract) return mockContractRepo;
+        if (entity === ContractPerson) return mockCpRepo;
+        if (entity === AffiliationHistory) return mockHistoryRepo;
+        if (entity === HealthDeclaration) return { create: jest.fn(), save: jest.fn() };
+        if (entity === ContractPersonExclusion) return { create: jest.fn(), save: jest.fn() };
+        return {};
+      });
+
+      personsService.findByIdentityCard.mockResolvedValue(mockCreated);
+
+      const res = await service.addBeneficiary('contract-1', {
+        ...dto,
+        planId: undefined,
+        role: PersonRole.TITULAR,
+        isBillingOwner: false,
+      });
+
+      expect(res).toEqual(mockCreated);
+      expect(plansService.findOne).not.toHaveBeenCalled();
+      expect(mockCpRepo.find).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ role: PersonRole.AFILIADO }),
+        }),
+      );
+      expect(mockCpRepo.find).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ contract: { status: ContractStatus.INACTIVE } }),
+        }),
+      );
+      expect(mockHistoryRepo.save).not.toHaveBeenCalled();
+      expect(capturedCp.role).toBe(PersonRole.TITULAR);
+      expect(capturedCp.plan).toBeNull();
+      expect(capturedCp.isBillingOwner).toBe(false);
+    });
+
+    it('should replace existing TITULAR and inherit isBillingOwner when replaceTitular is true', async () => {
+      const mockContractRepo = {
+        findOne: jest.fn().mockResolvedValue(mockContract),
+        update: jest.fn().mockResolvedValue(true),
+      };
+      const mockExistingTitular = {
+        id: 'cp-old-titular',
+        role: PersonRole.TITULAR,
+        isBillingOwner: true,
+      } as unknown as ContractPerson;
+      let capturedCp: Record<string, unknown> = {};
+      const mockCpRepo = {
+        findOne: jest.fn().mockImplementation(({ where }) => {
+          if (where?.role === PersonRole.TITULAR) return Promise.resolve(mockExistingTitular);
+          return Promise.resolve(null);
+        }),
+        find: jest.fn().mockResolvedValue([]),
+        softRemove: jest.fn().mockResolvedValue(true),
+        create: jest.fn().mockImplementation((val) => {
+          capturedCp = val;
+          return { id: 'cp-titular-replacement', ...val };
+        }),
+        save: jest.fn().mockImplementation(async (val) => val),
+      };
+
+      mockManager.find = jest.fn().mockResolvedValue([]);
+      mockManager.save = jest.fn().mockResolvedValue(true);
+      mockManager.getRepository = jest.fn().mockImplementation((entity) => {
+        if (entity === Contract) return mockContractRepo;
+        if (entity === ContractPerson) return mockCpRepo;
+        if (entity === AffiliationHistory) return { create: jest.fn(), save: jest.fn() };
+        if (entity === HealthDeclaration) return { create: jest.fn(), save: jest.fn() };
+        if (entity === ContractPersonExclusion) return { create: jest.fn(), save: jest.fn() };
+        return {};
+      });
+
+      personsService.findByIdentityCard.mockResolvedValue(mockCreated);
+
+      await service.addBeneficiary('contract-1', {
+        ...dto,
+        planId: undefined,
+        role: PersonRole.TITULAR,
+        isBillingOwner: false,
+        replaceTitular: true,
+      });
+
+      expect(mockExistingTitular.isBillingOwner).toBe(false);
+      expect(mockManager.save).toHaveBeenCalledWith(ContractPerson, mockExistingTitular);
+      expect(mockCpRepo.softRemove).toHaveBeenCalledWith(mockExistingTitular);
+      expect(capturedCp.role).toBe(PersonRole.TITULAR);
+      expect(capturedCp.isBillingOwner).toBe(true);
+      expect(capturedCp.plan).toBeNull();
     });
   });
 
@@ -824,6 +936,35 @@ describe('ContractAffiliationService', () => {
         dto.healthDeclarations,
         mockManager,
       );
+    });
+  });
+
+  describe('CreateBeneficiaryDto validation', () => {
+    it('should allow omitting planId when role is TITULAR and accept replaceTitular', async () => {
+      const instance = plainToInstance(CreateBeneficiaryDto, {
+        name: 'Ana Perez',
+        typeIdentityCard: TypeIdentityCard.V,
+        identityCard: '11223344',
+        role: PersonRole.TITULAR,
+        isBillingOwner: true,
+        replaceTitular: true,
+      });
+
+      const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });
+      expect(errors).toHaveLength(0);
+    });
+
+    it('should fail validation when role is AFILIADO and planId is omitted', async () => {
+      const instance = plainToInstance(CreateBeneficiaryDto, {
+        name: 'Ana Perez',
+        typeIdentityCard: TypeIdentityCard.V,
+        identityCard: '11223344',
+        role: PersonRole.AFILIADO,
+        isBillingOwner: false,
+      });
+
+      const errors = await validate(instance, { whitelist: true, forbidNonWhitelisted: true });
+      expect(errors.some((e) => e.property === 'planId')).toBe(true);
     });
   });
 });
