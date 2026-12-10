@@ -24,16 +24,25 @@ export class ReportsController {
     }
   }
 
+  private parseBooleanQuery(value?: string | boolean): boolean {
+    return value === true || value === 'true';
+  }
+
   @Get('contracts/excel')
   @RequirePermissions('read:reports')
   async downloadExcel(
     @Query('year') year: number,
     @Query('month') month: number,
+    @Query('includeInactive') includeInactive: string | boolean | undefined,
     @Res() res: Response,
   ) {
     this.validatePeriod(year, month);
 
-    const buffer = await this.reportsService.generateExcel(Number(year), Number(month));
+    const buffer = await this.reportsService.generateExcel(
+      Number(year),
+      Number(month),
+      this.parseBooleanQuery(includeInactive),
+    );
     const monthStr = String(month).padStart(2, '0');
     res.set({
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -48,11 +57,16 @@ export class ReportsController {
   async downloadPdf(
     @Query('year') year: number,
     @Query('month') month: number,
+    @Query('includeInactive') includeInactive: string | boolean | undefined,
     @Res() res: Response,
   ) {
     this.validatePeriod(year, month);
 
-    const buffer = await this.reportsService.generatePdf(Number(year), Number(month));
+    const buffer = await this.reportsService.generatePdf(
+      Number(year),
+      Number(month),
+      this.parseBooleanQuery(includeInactive),
+    );
     const monthStr = String(month).padStart(2, '0');
     res.set({
       'Content-Type': 'application/pdf',

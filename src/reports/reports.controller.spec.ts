@@ -77,11 +77,11 @@ describe('ReportsController', () => {
   });
 
   describe('downloadExcel', () => {
-    it('should generate and return Excel file with headers', async () => {
+    it('should generate and return Excel file with headers (default includeInactive=false)', async () => {
       const res = mockResponse();
-      await controller.downloadExcel(2026, 4, res);
+      await controller.downloadExcel(2026, 4, undefined, res);
 
-      expect(reportsService.generateExcel).toHaveBeenCalledWith(2026, 4);
+      expect(reportsService.generateExcel).toHaveBeenCalledWith(2026, 4, false);
       expect(res.set).toHaveBeenCalledWith(
         expect.objectContaining({
           'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -90,14 +90,21 @@ describe('ReportsController', () => {
       );
       expect(res.end).toHaveBeenCalledWith(Buffer.from('excel'));
     });
+
+    it('should pass includeInactive=true when query param is "true"', async () => {
+      const res = mockResponse();
+      await controller.downloadExcel(2026, 4, 'true', res);
+
+      expect(reportsService.generateExcel).toHaveBeenCalledWith(2026, 4, true);
+    });
   });
 
   describe('downloadPdf', () => {
-    it('should generate and return PDF file with headers', async () => {
+    it('should generate and return PDF file with headers (default includeInactive=false)', async () => {
       const res = mockResponse();
-      await controller.downloadPdf(2026, 4, res);
+      await controller.downloadPdf(2026, 4, undefined, res);
 
-      expect(reportsService.generatePdf).toHaveBeenCalledWith(2026, 4);
+      expect(reportsService.generatePdf).toHaveBeenCalledWith(2026, 4, false);
       expect(res.set).toHaveBeenCalledWith(
         expect.objectContaining({
           'Content-Type': 'application/pdf',
@@ -105,6 +112,13 @@ describe('ReportsController', () => {
         }),
       );
       expect(res.end).toHaveBeenCalledWith(Buffer.from('pdf'));
+    });
+
+    it('should pass includeInactive=true when query param is "true"', async () => {
+      const res = mockResponse();
+      await controller.downloadPdf(2026, 4, 'true', res);
+
+      expect(reportsService.generatePdf).toHaveBeenCalledWith(2026, 4, true);
     });
   });
 

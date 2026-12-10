@@ -134,6 +134,18 @@
       background-color: #f3f4f6;
       color: #6b7280;
     }
+    .contract-active {
+      background-color: #dcfce7;
+      color: #166534;
+    }
+    .contract-suspended {
+      background-color: #fef3c7;
+      color: #92400e;
+    }
+    .contract-inactive {
+      background-color: #f3f4f6;
+      color: #4b5563;
+    }
 
     /* ── Footer ───────────────────────────────────────────── */
     .footer {
@@ -168,7 +180,7 @@
     <!-- Report title -->
     <div class="report-title">
       <h2>Reporte de Contratos - {{ monthLabel }} {{ year }}</h2>
-      <p>Detalle de facturación y pagos por contrato</p>
+      <p>Detalle de facturación y pagos por contrato{{#if includeInactive}} (incluye contratos inactivos){{/if}}</p>
     </div>
 
     <!-- Data table -->
@@ -177,11 +189,12 @@
         <tr>
           <th>Código</th>
           <th>Titular</th>
+          <th class="text-center">Estado Contrato</th>
           <th class="text-right">Monto Mensual</th>
           <th class="text-right">Total Factura</th>
           <th class="text-right">Pagado ($)</th>
           <th class="text-right">Pagado (Bs)</th>
-          <th class="text-center">Estado</th>
+          <th class="text-center">Estado Factura</th>
           <th class="text-center">Fecha Pago</th>
         </tr>
       </thead>
@@ -190,6 +203,9 @@
         <tr>
           <td>{{ contractCode }}</td>
           <td>{{ titular }}</td>
+          <td class="text-center">
+            <span class="status-badge contract-{{ contractStatusClass }}">{{ contractStatus }}</span>
+          </td>
           <td class="text-right">${{ monthlyAmountFormatted }}</td>
           <td class="text-right">${{ totalAmountFormatted }}</td>
           <td class="text-right">${{ paidAmountUsdFormatted }}</td>

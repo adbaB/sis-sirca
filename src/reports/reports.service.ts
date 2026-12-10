@@ -23,6 +23,8 @@ import { formatDateES, getCaracasDateTime } from '../common/utils/date.util';
 interface ContractReportRow {
   contractCode: string;
   titular: string;
+  contractStatus: string;
+  contractStatusClass: string;
   monthlyAmount: number;
   totalAmount: number;
   paidAmountUsd: number;
@@ -49,14 +51,21 @@ export class ReportsService {
     private readonly pdfService: PdfService,
   ) {}
 
-  async getContractDetailReport(year: number, month: number): Promise<ContractReportRow[]> {
+  async getContractDetailReport(
+    year: number,
+    month: number,
+    includeInactive = false,
+  ): Promise<ContractReportRow[]> {
     const billingMonth = `${year}-${String(month).padStart(2, '0')}`;
+    const allowedStatuses = includeInactive
+      ? [ContractStatus.ACTIVE, ContractStatus.SUSPENDED, ContractStatus.INACTIVE]
+      : [ContractStatus.ACTIVE, ContractStatus.SUSPENDED];
 
     const invoices = await this.invoiceRepository.find({
       where: {
         billingMonth,
         contract: {
-          status: In([ContractStatus.ACTIVE, ContractStatus.SUSPENDED]),
+          status: In(allowedStatuses),
         },
       },
       relations: [
@@ -67,6 +76,18 @@ export class ReportsService {
         'payments',
       ],
     });
+
+    const contractStatusClassMap: Record<string, string> = {
+      [ContractStatus.ACTIVE]: 'active',
+      [ContractStatus.SUSPENDED]: 'suspended',
+      [ContractStatus.INACTIVE]: 'inactive',
+    };
+
+    const contractStatusLabelMap: Record<string, string> = {
+      [ContractStatus.ACTIVE]: 'ACTIVO',
+      [ContractStatus.SUSPENDED]: 'SUSPENDIDO',
+      [ContractStatus.INACTIVE]: 'INACTIVO',
+    };
 
     return invoices.map((invoice) => {
       const contract = invoice.contract;
@@ -113,6 +134,8 @@ export class ReportsService {
       return {
         contractCode: contract.code,
         titular,
+        contractStatus: contractStatusLabelMap[contract.status] || contract.status,
+        contractStatusClass: contractStatusClassMap[contract.status] || 'inactive',
         monthlyAmount: Number(contract.monthlyAmount),
         totalAmount: Number(invoice.totalAmount),
         paidAmountUsd,
@@ -132,13 +155,13 @@ export class ReportsService {
     });
   }
 
-  async generateExcel(year: number, month: number): Promise<Buffer> {
-    const rows = await this.getContractDetailReport(year, month);
+  async generateExcel(year: number, month: number, includeInactive = false): Promise<Buffer> {
+    const rows = await this.getContractDetailReport(year, month, includeInactive);
     const monthLabel = MONTH_NAMES_ES[month - 1] || '';
     const { workbook, ws } = createWorkbook('Contratos');
-    const totalCols = 10;
+    const totalCols = 11;
 
-    this.renderTitleAndSubheaders(ws, monthLabel, year, totalCols);
+    this.renderTitleAndSubheaders(ws, monthLabel, year, totalCols, includeInactive);
     this.renderTableHeaders(ws, totalCols);
     const sums = this.renderDataRows(ws, rows, totalCols);
     this.renderGrandTotal(ws, sums, totalCols);
@@ -146,14 +169,15 @@ export class ReportsService {
     // Set columns widths
     ws.getColumn(1).width = 18; // Código Contrato
     ws.getColumn(2).width = 35; // Titular
-    ws.getColumn(3).width = 20; // Monto Mensual
-    ws.getColumn(4).width = 20; // Total Factura
-    ws.getColumn(5).width = 20; // Monto Pagado ($)
-    ws.getColumn(6).width = 20; // Monto Pagado (Bs)
-    ws.getColumn(7).width = 18; // Estado Factura
-    ws.getColumn(8).width = 10; // Pagado
-    ws.getColumn(9).width = 16; // Fecha de Pago
-    ws.getColumn(10).width = 35; // Nombre del Asesor
+    ws.getColumn(3).width = 18; // Estado Contrato
+    ws.getColumn(4).width = 20; // Monto Mensual
+    ws.getColumn(5).width = 20; // Total Factura
+    ws.getColumn(6).width = 20; // Monto Pagado ($)
+    ws.getColumn(7).width = 20; // Monto Pagado (Bs)
+    ws.getColumn(8).width = 18; // Estado Factura
+    ws.getColumn(9).width = 10; // Pagado
+    ws.getColumn(10).width = 16; // Fecha de Pago
+    ws.getColumn(11).width = 35; // Nombre del Asesor
 
     return finishWorkbook(workbook);
   }
@@ -163,6 +187,7 @@ export class ReportsService {
     monthLabel: string,
     year: number,
     totalCols: number,
+    includeInactive: boolean,
   ): void {
     const titleRow = ws.addRow([
       `REPORTE DE DETALLE DE CONTRATOS - ${monthLabel.toUpperCase()} ${year}`,
@@ -172,7 +197,10 @@ export class ReportsService {
     titleRow.height = 40;
 
     const generatedAt = getGeneratedAtTimestamp();
-    const infoRow = ws.addRow([`Generado: ${generatedAt}`]);
+    const infoText = includeInactive
+      ? `Generado: ${generatedAt} | Incluye contratos inactivos`
+      : `Generado: ${generatedAt}`;
+    const infoRow = ws.addRow([infoText]);
     ws.mergeCells(2, 1, 2, totalCols);
     infoRow.getCell(1).font = {
       name: 'Calibri',
@@ -189,6 +217,7 @@ export class ReportsService {
     const headers = [
       'CÓDIGO CONTRATO',
       'TITULAR',
+      'ESTADO CONTRATO',
       'MONTO MENSUAL ($)',
       'TOTAL FACTURA ($)',
       'MONTO PAGADO ($)',
@@ -224,6 +253,7 @@ export class ReportsService {
       const rowData = [
         r.contractCode,
         r.titular,
+        r.contractStatus,
         r.monthlyAmount,
         r.totalAmount,
         r.paidAmountUsd,
@@ -238,17 +268,18 @@ export class ReportsService {
 
       row.getCell(1).alignment = { horizontal: 'center' };
       row.getCell(2).alignment = { horizontal: 'left' };
-      row.getCell(3).alignment = { horizontal: 'right' };
-      row.getCell(3).numFmt = '$#,##0.00';
+      row.getCell(3).alignment = { horizontal: 'center' };
       row.getCell(4).alignment = { horizontal: 'right' };
       row.getCell(4).numFmt = '$#,##0.00';
       row.getCell(5).alignment = { horizontal: 'right' };
       row.getCell(5).numFmt = '$#,##0.00';
       row.getCell(6).alignment = { horizontal: 'right' };
       row.getCell(6).numFmt = '$#,##0.00';
-      row.getCell(7).alignment = { horizontal: 'center' };
+      row.getCell(7).alignment = { horizontal: 'right' };
+      row.getCell(7).numFmt = '$#,##0.00';
       row.getCell(8).alignment = { horizontal: 'center' };
       row.getCell(9).alignment = { horizontal: 'center' };
+      row.getCell(10).alignment = { horizontal: 'center' };
 
       for (let c = 1; c <= totalCols; c++) {
         applyDataCellStyle(row.getCell(c));
@@ -281,6 +312,7 @@ export class ReportsService {
     const grandTotalRow = ws.addRow([
       'TOTAL GENERAL',
       '',
+      '',
       sums.monthlyAmountSum,
       sums.totalFacturaSum,
       sums.paidAmountUsdSum,
@@ -288,22 +320,23 @@ export class ReportsService {
       '',
       '',
       '',
+      '',
     ]);
-    ws.mergeCells(grandTotalRow.number, 1, grandTotalRow.number, 2);
+    ws.mergeCells(grandTotalRow.number, 1, grandTotalRow.number, 3);
     grandTotalRow.height = 24;
 
     for (let c = 1; c <= totalCols; c++) {
       applyGrandTotalStyle(grandTotalRow.getCell(c), c === 1 ? 'left' : 'right');
     }
 
-    grandTotalRow.getCell(3).numFmt = '$#,##0.00';
     grandTotalRow.getCell(4).numFmt = '$#,##0.00';
     grandTotalRow.getCell(5).numFmt = '$#,##0.00';
     grandTotalRow.getCell(6).numFmt = '$#,##0.00';
+    grandTotalRow.getCell(7).numFmt = '$#,##0.00';
   }
 
-  async generatePdf(year: number, month: number): Promise<Buffer> {
-    const rows = await this.getContractDetailReport(year, month);
+  async generatePdf(year: number, month: number, includeInactive = false): Promise<Buffer> {
+    const rows = await this.getContractDetailReport(year, month, includeInactive);
     const monthLabel = MONTH_NAMES_ES[month - 1] || '';
     const generatedAt = getGeneratedAtTimestamp();
     const logoBase64 = await loadLogoBase64(this.logger);
@@ -317,6 +350,7 @@ export class ReportsService {
         monthLabel,
         generatedAt,
         logo: logoBase64,
+        includeInactive,
       },
       { landscape: true },
     );
