@@ -1,11 +1,11 @@
-import { EntityManager } from 'typeorm';
+import { EntityManager, IsNull } from 'typeorm';
 import { InvalidDomainOperationException } from '../../common/exceptions/domain-exceptions';
 import { Doctor } from '../../doctors/entities/doctor.entity';
 import { User } from '../../users/entities/user.entity';
 import { SaveApsConsultationDto, ServiceRequestItemDto } from '../dto/save-aps-consultation.dto';
 import { UpdateMedicalReportDataDto } from '../dto/update-medical-report-data.dto';
 import { UploadMedicalReportDto } from '../dto/upload-medical-report.dto';
-import { Eventuality, EventualityStatus } from '../entities/eventuality.entity';
+import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { EventualityExtractionDetail } from '../entities/eventuality-extraction-detail.entity';
 import {
   EventualityMedicalReport,
@@ -22,6 +22,12 @@ import {
   filterNewPendingServiceRequests,
   mapTreatmentItemPayloads,
 } from './eventuality-clinical-attention.helper';
+import {
+  hasOpenInterconsultationsInTx,
+  syncInterconsultationsFromRequestsInTx,
+  validateAndNormalizeApsServiceRequestsInTx,
+} from './interconsultation-sync.helper';
+import { validateAndNormalizeTreatmentItemsInTx } from './prescription-variant-guard.helper';
 
 const UPLOAD_ALLOWED_STATUSES: ReadonlySet<EventualityStatus> = new Set([
   EventualityStatus.CLINIC_PROCESS,
@@ -83,31 +89,50 @@ export async function syncPendingServiceRequests(
   eventuality: Eventuality,
   doctorId: string | null,
   incoming?: readonly ServiceRequestItemDto[],
+  interconsultationId: string | null = null,
 ): Promise<void> {
   if (incoming === undefined) return;
   const srRepo = em.getRepository(EventualityServiceRequest);
-  const existing = await srRepo.find({ where: { eventualityId: eventuality.id } });
-  await srRepo.delete({ eventualityId: eventuality.id, status: ServiceRequestStatus.PENDING });
+  const scopeWhere = {
+    eventualityId: eventuality.id,
+    interconsultationId: interconsultationId ?? IsNull(),
+  };
+  const existing = await srRepo.find({ where: scopeWhere });
+  await srRepo.delete({ ...scopeWhere, status: ServiceRequestStatus.PENDING });
   const filtered = filterNewPendingServiceRequests(existing, incoming);
-  if (filtered.length === 0) return;
-
-  await srRepo.save(
-    filtered.map((sr) =>
-      srRepo.create({
-        eventualityId: eventuality.id,
-        personId: eventuality.personId,
-        contractPersonId: eventuality.contractPersonId,
-        doctorId,
-        requestType: sr.requestType,
-        status: ServiceRequestStatus.PENDING,
-        medicalServiceId: sr.medicalServiceId || null,
-        serviceName: sr.serviceName,
-        specialty: sr.specialty || null,
-        clinicalJustification: sr.clinicalJustification || null,
-        priority: sr.priority || 'NORMAL',
-      }),
-    ),
+  const normalized = await validateAndNormalizeApsServiceRequestsInTx(
+    em,
+    eventuality.type,
+    filtered,
   );
+
+  const savedPending =
+    normalized.length === 0
+      ? []
+      : await srRepo.save(
+          normalized.map((sr) =>
+            srRepo.create({
+              eventualityId: eventuality.id,
+              interconsultationId,
+              personId: eventuality.personId,
+              contractPersonId: eventuality.contractPersonId,
+              doctorId,
+              assignedDoctorId:
+                sr.requestType === 'CONSULTATION' ? sr.assignedDoctorId || null : null,
+              requestType: sr.requestType,
+              status: ServiceRequestStatus.PENDING,
+              medicalServiceId: sr.medicalServiceId || null,
+              serviceName: sr.serviceName,
+              specialty: sr.specialty || null,
+              clinicalJustification: sr.clinicalJustification || null,
+              priority: sr.priority || 'NORMAL',
+            }),
+          ),
+        );
+
+  if (interconsultationId === null) {
+    await syncInterconsultationsFromRequestsInTx(em, eventuality, doctorId, savedPending);
+  }
 }
 
 export async function applyReportPersistenceAndTransition(
@@ -159,12 +184,25 @@ export async function replaceConsultationTreatmentItemsInTx(
   em: EntityManager,
   eventualityId: string,
   dto: SaveApsConsultationDto,
+  doctorId: string | null = null,
 ): Promise<EventualityTreatmentItem[]> {
   const itemRepo = em.getRepository(EventualityTreatmentItem);
-  await itemRepo.delete({ eventualityId });
-  const payloads = mapTreatmentItemPayloads(eventualityId, dto);
-  if (payloads.length === 0) return [];
-  return itemRepo.save(payloads.map((p) => itemRepo.create(p)));
+  const normalizedItems = await validateAndNormalizeTreatmentItemsInTx(
+    em,
+    dto.treatmentItems ?? [],
+  );
+  await itemRepo.delete({ eventualityId, interconsultationId: IsNull() });
+  const payloads = mapTreatmentItemPayloads(eventualityId, normalizedItems, {
+    doctorId,
+    interconsultationId: null,
+  });
+  if (payloads.length > 0) {
+    await itemRepo.save(payloads.map((p) => itemRepo.create(p)));
+  }
+  return itemRepo.find({
+    where: { eventualityId },
+    order: { sortOrder: 'ASC', createdAt: 'ASC' },
+  });
 }
 
 export async function applyConsultationOutcomeInTx(
@@ -174,8 +212,15 @@ export async function applyConsultationOutcomeInTx(
   doctor: Doctor | null,
 ): Promise<void> {
   if (dto.completeConsultation) {
-    eventuality.status = EventualityStatus.WAITING_INVOICE;
-    eventuality.dischargeDate = new Date();
+    const hasOpenIc =
+      eventuality.type === EventualityType.APS &&
+      (await hasOpenInterconsultationsInTx(em, eventuality.id));
+    if (hasOpenIc) {
+      eventuality.status = EventualityStatus.CLINIC_PROCESS;
+    } else {
+      eventuality.status = EventualityStatus.WAITING_INVOICE;
+      eventuality.dischargeDate = new Date();
+    }
     if (doctor) eventuality.doctorId = doctor.id;
     await tryAssignApsDefaultServiceOnClose(em, eventuality, doctor);
     await em.getRepository(Eventuality).save(eventuality);

@@ -84,6 +84,11 @@ export class ServiceRequestItemDto {
   @IsUUID('4')
   medicalServiceId?: string;
 
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null && v !== undefined && v !== '')
+  @IsUUID('4', { message: 'El médico asignado a la interconsulta debe ser un UUID válido.' })
+  readonly assignedDoctorId?: string | null;
+
   @IsNotEmpty({ message: 'El nombre del servicio o estudio es obligatorio.' })
   @IsString()
   serviceName: string;

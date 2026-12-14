@@ -1,4 +1,5 @@
-import { IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import {
   ServiceRequestStatus,
   ServiceRequestType,
@@ -30,6 +31,19 @@ export class FindServiceRequestsDto {
   @IsOptional()
   @IsUUID('4')
   eventualityId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value === 'boolean') return value;
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === 'true' || normalized === '1') return true;
+      if (normalized === 'false' || normalized === '0') return false;
+    }
+    return undefined;
+  })
+  readonly excludeInternalInterconsultations?: boolean;
 
   @IsOptional()
   @IsString()

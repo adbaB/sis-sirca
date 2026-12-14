@@ -150,3 +150,23 @@ export async function updatePendingSyncedOrderInTx(
   await itemRepo.save(rows);
   return pendingOrder;
 }
+
+/**
+ * Obtiene los `treatmentItemId` ya cubiertos por órdenes `IN_PROGRESS` o `APPLIED`
+ * para evitar duplicarlos o alterar órdenes ya iniciadas al agregar tratamientos en interconsultas.
+ */
+export async function findCoveredNursingTreatmentItemIdsInTx(
+  em: EntityManager,
+  activeOrAppliedOrderIds: readonly string[],
+): Promise<Set<string> | null> {
+  if (activeOrAppliedOrderIds.length === 0) return new Set();
+  const itemRepo = em.getRepository(TreatmentApplicationOrderItem);
+  if (typeof itemRepo.find !== 'function') {
+    return null;
+  }
+  const rows = await itemRepo.find({
+    where: { orderId: In([...activeOrAppliedOrderIds]) },
+    select: ['treatmentItemId'],
+  });
+  return new Set(rows.map((r) => r.treatmentItemId).filter((id): id is string => Boolean(id)));
+}

@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
+import { PERMISSIONS_KEY } from '../../auth/decorators';
 import { HealthCategory } from '../../contracts/entities/health-declaration.entity';
 import { CreateMedicalServiceDto } from '../dto/create-medical-service.dto';
 import { QueryMedicalServicesDto } from '../dto/query-medical-services.dto';
@@ -96,6 +97,34 @@ describe('MedicalServicesController', () => {
 
       expect(service.findAll).toHaveBeenCalledWith(query);
       expect(result).toEqual([mockService]);
+    });
+
+    it('permite lectura del catálogo a médicos APS, consultas, auditores y lectura de eventualidades', () => {
+      const findAllPerms = Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        MedicalServicesController.prototype.findAll,
+      ) as string[];
+      const findOnePerms = Reflect.getMetadata(
+        PERMISSIONS_KEY,
+        MedicalServicesController.prototype.findOne,
+      ) as string[];
+
+      expect(findAllPerms).toEqual(
+        expect.arrayContaining([
+          'read:plans',
+          'attend:aps',
+          'attend:consultations',
+          'audit:medical',
+        ]),
+      );
+      expect(findOnePerms).toEqual(
+        expect.arrayContaining([
+          'read:plans',
+          'attend:aps',
+          'attend:consultations',
+          'audit:medical',
+        ]),
+      );
     });
   });
 

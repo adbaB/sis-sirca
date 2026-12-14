@@ -55,7 +55,12 @@ import {
   deduplicateNotificationPhones,
   extractWhatsappActorPhone,
 } from '../helpers/eventuality-notification.helper';
+import { EVENTUALITY_CLINICAL_RELATIONS } from '../helpers/eventuality-clinical-attention.helper';
 import { applyEventualityListFilters } from '../helpers/eventuality-query.helper';
+import {
+  applyExcludeInternalInterconsultations,
+  attachPendingExternalRequestsCount,
+} from '../helpers/eventuality-pending-requests.helper';
 import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
 import { CreateHospitalizationDto } from '../dto/create-hospitalization.dto';
@@ -932,22 +937,7 @@ export class EventualitiesService {
   async findOne(id: string): Promise<Eventuality> {
     const eventuality = await this.eventualityRepo.findOne({
       where: { id },
-      relations: [
-        'person',
-        'contractPerson',
-        'contractPerson.contract',
-        'contractPerson.plan',
-        'coveragePeriod',
-        'extractionDetails',
-        'medicalReport',
-        'movements',
-        'providerInvoices',
-        'parentEventuality',
-        'doctor',
-        'treatmentItems',
-        'serviceRequests',
-        'childEventualities',
-      ],
+      relations: EVENTUALITY_CLINICAL_RELATIONS,
     });
 
     if (!eventuality) {
@@ -975,7 +965,11 @@ export class EventualitiesService {
 
     applyEventualityListFilters(qb, query);
 
-    return paginateQueryBuilder(qb, query);
+    const result = await paginateQueryBuilder(qb, query);
+    if (query.type === EventualityType.APS && result.data.length > 0) {
+      await attachPendingExternalRequestsCount(this.dataSource.manager, result.data);
+    }
+    return result;
   }
 
   /**
@@ -1519,13 +1513,20 @@ export class EventualitiesService {
     if (filter === 'QUEUE') {
       qb.andWhere('e.status = :status', { status: EventualityStatus.DOCTOR_QUEUE });
       if (doctorId) {
-        // Primero los asignados a él, luego los sin asignar
-        qb.addSelect('CASE WHEN e.doctorId = :doctorId THEN 0 ELSE 1 END', 'doc_prio')
+        // Primero sus pacientes ya llamados (en consulta), luego la cola en estricto orden FIFO efectivo
+        qb.addSelect(
+          'CASE WHEN e.doctorId = :doctorId AND e.calledAt IS NOT NULL THEN 0 ELSE 1 END',
+          'doc_prio',
+        )
+          .addSelect('COALESCE(e.queueSortAt, e.admissionDate, e.createdAt)', 'fifo_order')
           .setParameter('doctorId', doctorId)
           .orderBy('doc_prio', 'ASC')
-          .addOrderBy('e.admissionDate', 'ASC');
+          .addOrderBy('fifo_order', 'ASC')
+          .addOrderBy('e.createdAt', 'ASC');
       } else {
-        qb.orderBy('e.admissionDate', 'ASC');
+        qb.addSelect('COALESCE(e.queueSortAt, e.admissionDate, e.createdAt)', 'fifo_order')
+          .orderBy('fifo_order', 'ASC')
+          .addOrderBy('e.createdAt', 'ASC');
       }
     } else {
       qb.andWhere('e.status != :status', { status: EventualityStatus.DOCTOR_QUEUE });
@@ -1592,6 +1593,7 @@ export class EventualitiesService {
       .createQueryBuilder('sr')
       .leftJoinAndSelect('sr.person', 'p')
       .leftJoinAndSelect('sr.doctor', 'doc')
+      .leftJoinAndSelect('sr.assignedDoctor', 'assignedDoc')
       .leftJoinAndSelect('sr.eventuality', 'evt')
       .leftJoinAndSelect('sr.childEventuality', 'childEvt')
       .leftJoinAndSelect('sr.medicalService', 'ms')
@@ -1603,6 +1605,9 @@ export class EventualitiesService {
       qb.andWhere('sr.requestType = :requestType', { requestType: dto.requestType });
     if (dto.eventualityId)
       qb.andWhere('sr.eventualityId = :eventualityId', { eventualityId: dto.eventualityId });
+    if (dto.excludeInternalInterconsultations) {
+      applyExcludeInternalInterconsultations(qb);
+    }
 
     if (dto.search) {
       const q = `%${dto.search.trim()}%`;

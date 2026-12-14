@@ -13,6 +13,7 @@ import type { Person } from '../../persons/entities/person.entity';
 import type { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import type { Doctor } from '../../doctors/entities/doctor.entity';
 import type { MedicalService } from '../../plans/entities/medical-service.entity';
+import type { EventualityInterconsultation } from './eventuality-interconsultation.entity';
 
 export enum ServiceRequestType {
   LABORATORY = 'LABORATORY',
@@ -126,6 +127,28 @@ export class EventualityServiceRequest {
     foreignKeyConstraintName: 'FK_service_requests_child_eventuality',
   })
   childEventuality?: Eventuality | null;
+
+  @Index('IDX_service_requests_assigned_doctor_id')
+  @Column({ type: 'uuid', name: 'assigned_doctor_id', nullable: true })
+  assignedDoctorId?: string | null;
+
+  @ManyToOne('Doctor', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'assigned_doctor_id',
+    foreignKeyConstraintName: 'FK_service_requests_assigned_doctor',
+  })
+  assignedDoctor?: Doctor | null;
+
+  @Index('IDX_service_requests_interconsultation_id')
+  @Column({ type: 'uuid', name: 'interconsultation_id', nullable: true })
+  interconsultationId?: string | null;
+
+  @ManyToOne('EventualityInterconsultation', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'interconsultation_id',
+    foreignKeyConstraintName: 'FK_service_requests_interconsultation',
+  })
+  interconsultation?: EventualityInterconsultation | null;
 
   @Column({ type: 'timestamptz', nullable: true, name: 'converted_at' })
   convertedAt?: Date | null;

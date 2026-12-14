@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { DataSource } from 'typeorm';
+import { DataSource, IsNull } from 'typeorm';
 import { AwsService } from '../../aws/aws.service';
 import {
   InvalidDomainOperationException,
@@ -8,11 +8,14 @@ import {
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
 import { Doctor } from '../../doctors/entities/doctor.entity';
+import { InventoryProductType } from '../../inventory/entities/inventory-product.entity';
+import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { MedicalService } from '../../plans/entities/medical-service.entity';
 import { PlanService } from '../../plans/entities/plan-service.entity';
 import { User } from '../../users/entities/user.entity';
 import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
 import { EventualityExtractionDetail } from '../entities/eventuality-extraction-detail.entity';
+import { EventualityInterconsultation } from '../entities/eventuality-interconsultation.entity';
 import {
   EventualityMedicalReport,
   MedicalReportExtractionStatus,
@@ -136,6 +139,9 @@ describe('EventualityClinicalAttentionService', () => {
 
     const srDelete = vi.fn().mockResolvedValue({ affected: 1 });
     const srSave = vi.fn(async (d) => d);
+    repos.set(MedicalService, {
+      find: vi.fn().mockResolvedValue([{ id: 'srv-eco', name: 'Eco Abdominal', isActive: true }]),
+    });
     repos.set(EventualityServiceRequest, {
       find: vi.fn().mockResolvedValue([
         {
@@ -180,6 +186,7 @@ describe('EventualityClinicalAttentionService', () => {
     expect(srDelete).toHaveBeenCalledWith({
       eventualityId: 'evt-aps-1',
       status: ServiceRequestStatus.PENDING,
+      interconsultationId: IsNull(),
     });
     expect(srSave).toHaveBeenCalledWith([
       expect.objectContaining({
@@ -443,10 +450,34 @@ describe('EventualityClinicalAttentionService', () => {
       save: vi.fn(async (d) => d),
     });
     const treatmentSave = vi.fn(async (d) => d);
+    repos.set(InventoryProductVariant, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'var-cef-1',
+          isActive: true,
+          concentration: '1g',
+          presentation: 'Ampolla',
+          administrationRoute: 'Endovenosa',
+          product: {
+            name: 'Ceftriaxona',
+            productType: InventoryProductType.MEDICAMENTO,
+          },
+        },
+      ]),
+    });
     repos.set(EventualityTreatmentItem, {
       delete: vi.fn().mockResolvedValue({ affected: 0 }),
       create: vi.fn((d) => d),
       save: treatmentSave,
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'ti-1',
+          medicationName: 'Ceftriaxona 1g',
+          inventoryVariantId: 'var-cef-1',
+          applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+          quantityRequested: 1,
+        },
+      ]),
     });
 
     await service.saveApsConsultation(
@@ -552,5 +583,112 @@ describe('EventualityClinicalAttentionService', () => {
     await service.saveApsConsultation('evt-aps-close', { completeConsultation: true }, 'user-doc');
     expect(evtOutOfPlan.status).toBe(EventualityStatus.WAITING_INVOICE);
     expect(evtOutOfPlan.medicalServiceId).toBeNull();
+  });
+
+  it('saveApsConsultation rejects APS service request without medicalServiceId and keeps CLINIC_PROCESS when interconsultation is assigned', async () => {
+    const evt = {
+      id: 'evt-aps-ic',
+      type: EventualityType.APS,
+      status: EventualityStatus.DOCTOR_QUEUE,
+      personId: 'person-1',
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(User, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'user-doc',
+        doctorId: 'doc-1',
+        doctor: { isMedicalAuditor: false },
+        role: { permissions: [{ name: 'attend:aps' }] },
+      }),
+    });
+    repos.set(Doctor, {
+      findOne: vi.fn().mockResolvedValue({ id: 'doc-1', firstName: 'Ana', lastName: 'Roa' }),
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'doc-2',
+          firstName: 'Carlos',
+          lastName: 'Pérez',
+          isActive: true,
+          isMedicalAuditor: false,
+        },
+      ]),
+    });
+    repos.set(EventualityMedicalReport, {
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(MedicalService, {
+      find: vi
+        .fn()
+        .mockResolvedValue([
+          { id: 'srv-ic', name: 'Interconsulta Medicina Interna', isActive: true },
+        ]),
+    });
+
+    await expect(
+      service.saveApsConsultation(
+        'evt-aps-ic',
+        {
+          serviceRequests: [
+            {
+              requestType: ServiceRequestType.LABORATORY,
+              serviceName: 'Texto libre',
+            },
+          ],
+        },
+        'user-doc',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
+
+    const srSave = vi.fn(async (rows) =>
+      rows.map((r: Record<string, unknown>, idx: number) => ({ id: `sr-${idx + 1}`, ...r })),
+    );
+    repos.set(EventualityServiceRequest, {
+      find: vi.fn().mockResolvedValue([]),
+      delete: vi.fn().mockResolvedValue({ affected: 0 }),
+      create: vi.fn((d) => d),
+      save: srSave,
+    });
+    const icSave = vi.fn(async (d) => d);
+    repos.set(EventualityInterconsultation, {
+      find: vi
+        .fn()
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([{ id: 'ic-1', status: 'PENDING' }]),
+      create: vi.fn((d) => ({ id: 'ic-1', ...d })),
+      save: icSave,
+    });
+
+    const saved = await service.saveApsConsultation(
+      'evt-aps-ic',
+      {
+        completeConsultation: true,
+        serviceRequests: [
+          {
+            requestType: ServiceRequestType.CONSULTATION,
+            medicalServiceId: 'srv-ic',
+            serviceName: 'Interconsulta Medicina Interna',
+            assignedDoctorId: 'doc-2',
+            clinicalJustification: 'Evaluación por hipertensión refractaria',
+          },
+        ],
+      },
+      'user-doc',
+    );
+
+    expect(icSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        assignedDoctorId: 'doc-2',
+        reason: 'Evaluación por hipertensión refractaria',
+      }),
+    );
+    expect(saved.status).toBe(EventualityStatus.CLINIC_PROCESS);
   });
 });

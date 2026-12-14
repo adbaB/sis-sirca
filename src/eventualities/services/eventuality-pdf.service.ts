@@ -14,6 +14,7 @@ import {
   type EventualityVoucherPdfData,
 } from '../helpers/voucher-pdf-data.helper';
 import { formatPrescriptionTreatmentItems } from '../helpers/eventuality-clinical-attention.helper';
+import { buildInterconsultationPdfSections } from '../helpers/interconsultation-pdf-data.helper';
 
 export { type EventualityVoucherPdfData };
 
@@ -86,7 +87,10 @@ export class EventualityPdfService {
    * Genera el PDF del Informe Médico con diagnósticos CIE-10, contenido Markdown renderizado
    * y firma digital del médico.
    */
-  async generateMedicalReportPdf(id: string): Promise<{ pdfBuffer: Buffer; filename: string }> {
+  async generateMedicalReportPdf(
+    id: string,
+    interconsultationId?: string,
+  ): Promise<{ pdfBuffer: Buffer; filename: string }> {
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
     const eventuality = await this.eventualityRepo.findOne({
@@ -99,6 +103,9 @@ export class EventualityPdfService {
         'contractPerson.person',
         'medicalReport',
         'doctor',
+        'interconsultations',
+        'interconsultations.assignedDoctor',
+        'interconsultations.requestingDoctor',
       ],
     });
 
@@ -173,6 +180,11 @@ export class EventualityPdfService {
       .setLocale('es-VE')
       .toFormat("cccc, dd 'de' LLLL 'de' yyyy");
 
+    const interconsultationReports = await buildInterconsultationPdfSections(
+      eventuality.interconsultations,
+      interconsultationId,
+    );
+
     const templateData = {
       logo,
       claimNumber: eventuality.claimNumber || 'PENDIENTE',
@@ -198,6 +210,7 @@ export class EventualityPdfService {
       currentIllnessHtml,
       physicalExamHtml,
       medicalReportHtml,
+      interconsultationReports,
     };
 
     const pdfBuffer = await this.pdfService.generatePdf('medical-report', templateData, {

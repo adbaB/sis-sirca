@@ -12,6 +12,7 @@ import { EventualityMovement } from './entities/eventuality-movement.entity';
 import { EventualityProviderInvoice } from './entities/eventuality-provider-invoice.entity';
 import { EventualityTreatmentItem } from './entities/eventuality-treatment-item.entity';
 import { EventualityServiceRequest } from './entities/eventuality-service-request.entity';
+import { EventualityInterconsultation } from './entities/eventuality-interconsultation.entity';
 import { Doctor } from '../doctors/entities/doctor.entity';
 import { MedicalService } from '../plans/entities/medical-service.entity';
 import { DoctorsModule } from '../doctors/doctors.module';
@@ -21,9 +22,12 @@ import { EventualityHospitalizationController } from './controllers/eventuality-
 import { EventualityConsultationController } from './controllers/eventuality-consultation.controller';
 import { EventualityConsultationFairnessController } from './controllers/eventuality-consultation-fairness.controller';
 import { EventualityQueueController } from './controllers/eventuality-queue.controller';
+import { EventualityInterconsultationController } from './controllers/eventuality-interconsultation.controller';
+import { EventualityClinicalDictationController } from './controllers/eventuality-clinical-dictation.controller';
 import { EventualityPdfController } from './controllers/eventuality-pdf.controller';
 import { EventualityConsumptionController } from './controllers/eventuality-consumption.controller';
 import { EventualityInventoryController } from './controllers/eventuality-inventory.controller';
+import { EventualityCancellationController } from './controllers/eventuality-cancellation.controller';
 import { EventualitiesService } from './services/eventualities.service';
 import { EventualityHospitalizationService } from './services/eventuality-hospitalization.service';
 import { EventualityBookingService } from './services/eventuality-booking.service';
@@ -39,6 +43,9 @@ import { EventualityFinalizationService } from './services/eventuality-finalizat
 import { EventualityStudyService } from './services/eventuality-study.service';
 import { EventualityClinicalAttentionService } from './services/eventuality-clinical-attention.service';
 import { EventualityInventoryService } from './services/eventuality-inventory.service';
+import { EventualityInterconsultationService } from './services/eventuality-interconsultation.service';
+import { ClinicalDictationService } from './services/clinical-dictation.service';
+import { EventualityCancellationService } from './services/eventuality-cancellation.service';
 import { PdfModule } from '../pdf/pdf.module';
 import { ChatbotModule } from '../chatbot/chatbot.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
@@ -55,6 +62,7 @@ import { NursingModule } from '../nursing/nursing.module';
       EventualityProviderInvoice,
       EventualityTreatmentItem,
       EventualityServiceRequest,
+      EventualityInterconsultation,
       Doctor,
       MedicalService,
       Person,
@@ -73,12 +81,15 @@ import { NursingModule } from '../nursing/nursing.module';
   ],
   controllers: [
     EventualityQueueController,
+    EventualityInterconsultationController,
+    EventualityClinicalDictationController,
     EventualityConsultationFairnessController,
     EventualityHospitalizationController,
     EventualityConsultationController,
     EventualityPdfController,
     EventualityConsumptionController,
     EventualityInventoryController,
+    EventualityCancellationController,
     EventualitiesController,
   ],
   providers: [
@@ -97,6 +108,9 @@ import { NursingModule } from '../nursing/nursing.module';
     EventualityStudyService,
     EventualityClinicalAttentionService,
     EventualityInventoryService,
+    EventualityInterconsultationService,
+    ClinicalDictationService,
+    EventualityCancellationService,
   ],
   exports: [
     EventualitiesService,
@@ -114,6 +128,9 @@ import { NursingModule } from '../nursing/nursing.module';
     EventualityStudyService,
     EventualityClinicalAttentionService,
     EventualityInventoryService,
+    EventualityInterconsultationService,
+    ClinicalDictationService,
+    EventualityCancellationService,
     TypeOrmModule,
   ],
 })
