@@ -176,6 +176,90 @@ describe('EventualityQueueService', () => {
         EntityNotFoundException,
       );
     });
+
+    it('rejects skipping #1 waiting patient in FIFO order and allows continuing already-called patient', async () => {
+      mockUserRepo.findOne.mockResolvedValue({
+        id: 'user-doc-1',
+        doctorId: 'doc-1',
+        doctor: { id: 'doc-1', isMedicalAuditor: false, canAttendAps: true },
+      });
+
+      const first = {
+        id: 'evt-aps-1',
+        type: EventualityType.APS,
+        status: EventualityStatus.DOCTOR_QUEUE,
+        queueNumber: 'A-001',
+        doctorId: null,
+        calledAt: null,
+        admissionDate: new Date('2026-12-08T12:00:00Z'),
+        createdAt: new Date('2026-12-08T12:00:00Z'),
+      };
+      const second = {
+        id: 'evt-aps-2',
+        type: EventualityType.APS,
+        status: EventualityStatus.DOCTOR_QUEUE,
+        queueNumber: 'A-002',
+        doctorId: null,
+        calledAt: null,
+        admissionDate: new Date('2026-12-08T12:05:00Z'),
+        createdAt: new Date('2026-12-08T12:05:00Z'),
+      };
+
+      mockEventualityRepo.findOne.mockResolvedValueOnce(second);
+      mockQueryBuilder.getMany.mockResolvedValueOnce([first, second]);
+
+      await expect(service.claimPatient('evt-aps-2', 'user-doc-1')).rejects.toThrow(
+        InvalidDomainOperationException,
+      );
+
+      const alreadyCalled = {
+        ...first,
+        doctorId: 'doc-1',
+        calledAt: new Date('2026-12-08T12:10:00Z'),
+      };
+      mockEventualityRepo.findOne.mockResolvedValueOnce(alreadyCalled);
+      mockQueryBuilder.getMany.mockResolvedValueOnce([second]);
+
+      const continued = await service.claimPatient('evt-aps-1', 'user-doc-1');
+      expect(continued.id).toBe('evt-aps-1');
+    });
+  });
+
+  describe('postponeQueuePatient', () => {
+    it('updates queueSortAt, increments postponeCount, and emits aps.queue.updated for #1', async () => {
+      const emittedPayloads: unknown[] = [];
+      eventEmitter.on(APS_QUEUE_UPDATED_EVENT, (payload) => emittedPayloads.push(payload));
+
+      mockUserRepo.findOne.mockResolvedValue({
+        id: 'user-doc-1',
+        doctorId: 'doc-1',
+        doctor: { id: 'doc-1', isMedicalAuditor: false, canAttendAps: true },
+      });
+
+      const first = {
+        id: 'evt-aps-1',
+        type: EventualityType.APS,
+        status: EventualityStatus.DOCTOR_QUEUE,
+        queueNumber: 'A-001',
+        doctorId: 'doc-1',
+        calledAt: null,
+        postponeCount: 0,
+        admissionDate: new Date('2026-12-08T12:00:00Z'),
+        createdAt: new Date('2026-12-08T12:00:00Z'),
+      };
+
+      mockEventualityRepo.findOne.mockResolvedValueOnce(first);
+      mockQueryBuilder.getMany.mockResolvedValueOnce([first]);
+
+      const saved = await service.postponeQueuePatient('evt-aps-1', 'user-doc-1', 'No respondió');
+
+      expect(saved.queueSortAt).toBeInstanceOf(Date);
+      expect(saved.postponeCount).toBe(1);
+      expect(saved.doctorId).toBeNull();
+      expect(emittedPayloads).toEqual([
+        { action: 'UPDATED', eventualityId: 'evt-aps-1', queueNumber: 'A-001' },
+      ]);
+    });
   });
 
   describe('getQueueDisplaySnapshot & getQueueDisplayStream', () => {

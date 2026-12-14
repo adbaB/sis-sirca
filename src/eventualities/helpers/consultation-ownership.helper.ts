@@ -6,6 +6,7 @@ export interface AssertDoctorClinicalAccessParams {
   readonly userDoctorId?: string | null;
   readonly isMedicalAuditor?: boolean;
   readonly eventuality: Pick<Eventuality, 'type' | 'doctorId'>;
+  readonly assignedInterconsultationDoctorIds?: readonly string[];
   readonly action?: string;
 }
 
@@ -21,7 +22,14 @@ const GLOBAL_CLINICAL_PERMISSIONS = [
  * propias eventualidades de tipo CONSULTATION.
  */
 export function assertDoctorClinicalAccess(params: AssertDoctorClinicalAccessParams): void {
-  const { userPermissions, userDoctorId, isMedicalAuditor, eventuality, action } = params;
+  const {
+    userPermissions,
+    userDoctorId,
+    isMedicalAuditor,
+    eventuality,
+    assignedInterconsultationDoctorIds,
+    action,
+  } = params;
   const actionLabel = action || 'realizar esta operación clínica';
 
   const hasGlobalClinical = GLOBAL_CLINICAL_PERMISSIONS.some((p) => userPermissions.includes(p));
@@ -42,6 +50,12 @@ export function assertDoctorClinicalAccess(params: AssertDoctorClinicalAccessPar
   }
 
   if (hasConsultationPerm) {
+    const isAssignedInterconsultant = Boolean(
+      userDoctorId && assignedInterconsultationDoctorIds?.includes(userDoctorId),
+    );
+    if (isAssignedInterconsultant) {
+      return;
+    }
     if (eventuality.type !== EventualityType.CONSULTATION) {
       throw new UnauthorizedDomainException(
         `Su rol únicamente permite ${actionLabel} sobre eventualidades de tipo CONSULTATION.`,

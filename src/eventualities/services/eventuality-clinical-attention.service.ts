@@ -85,8 +85,14 @@ export class EventualityClinicalAttentionService {
     applyConsultationReportFields(report, eventuality.type, dto, doctor);
     await reportRepo.save(report);
 
+    await syncPendingServiceRequests(em, eventuality, doctor?.id ?? null, dto.serviceRequests);
     if (dto.treatmentItems !== undefined) {
-      const savedItems = await replaceConsultationTreatmentItemsInTx(em, eventualityId, dto);
+      const savedItems = await replaceConsultationTreatmentItemsInTx(
+        em,
+        eventualityId,
+        dto,
+        doctor?.id ?? null,
+      );
       await this.nursingOrdersCommandService?.syncOrderFromConsultation(
         em,
         eventuality,
@@ -96,7 +102,6 @@ export class EventualityClinicalAttentionService {
         userId,
       );
     }
-    await syncPendingServiceRequests(em, eventuality, doctor?.id ?? null, dto.serviceRequests);
     await applyConsultationOutcomeInTx(em, eventuality, dto, doctor);
 
     return (

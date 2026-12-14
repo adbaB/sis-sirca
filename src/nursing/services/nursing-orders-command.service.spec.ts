@@ -313,4 +313,65 @@ describe('NursingOrdersCommandService', () => {
     expect(orderSave).not.toHaveBeenCalled();
     expect(itemDelete).not.toHaveBeenCalled();
   });
+
+  it('syncOrderFromConsultation crea una nueva orden PENDING solo para ítems nuevos cuando ya existe orden APPLIED', async () => {
+    const eventuality = {
+      id: 'evt-aps-ic',
+      type: EventualityType.APS,
+      personId: 'p-1',
+      contractPersonId: 'cp-1',
+    } as Eventuality;
+
+    const orderSave = vi.fn(async (d) => d);
+    repos.set(TreatmentApplicationOrder, {
+      find: vi
+        .fn()
+        .mockResolvedValue([
+          { id: 'ord-applied', status: TreatmentApplicationOrderStatus.APPLIED },
+        ]),
+      findOne: vi.fn().mockResolvedValue(null),
+      create: vi.fn((d) => ({ id: 'ord-new-ic', ...d })),
+      save: orderSave,
+    });
+    const itemSave = vi.fn(async (rows) => rows);
+    repos.set(TreatmentApplicationOrderItem, {
+      find: vi.fn().mockResolvedValue([{ treatmentItemId: 'ti-old' }]),
+      create: vi.fn((d) => d),
+      save: itemSave,
+    });
+
+    const res = await service.syncOrderFromConsultation(
+      mockManager as unknown as DataSource['manager'],
+      eventuality,
+      [
+        {
+          id: 'ti-old',
+          medicationName: 'Ketorolaco',
+          dosage: '30mg',
+          applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+          quantityRequested: 1,
+        } as EventualityTreatmentItem,
+        {
+          id: 'ti-ic-new',
+          inventoryVariantId: 'var-2',
+          medicationName: 'Dexametasona 8mg',
+          dosage: '8mg',
+          administrationRoute: 'IM',
+          applicationMode: TreatmentApplicationMode.NURSING_ORDER,
+          quantityRequested: 1,
+        } as EventualityTreatmentItem,
+      ],
+      'Aplicar en interconsulta',
+      'doc-2',
+      'user-doc-2',
+    );
+
+    expect(res).not.toBeNull();
+    expect(itemSave).toHaveBeenCalledWith([
+      expect.objectContaining({
+        treatmentItemId: 'ti-ic-new',
+        medicationName: 'Dexametasona 8mg',
+      }),
+    ]);
+  });
 });

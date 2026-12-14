@@ -4,6 +4,7 @@ import {
   QueueDisplayStage,
 } from '../dto/queue-display-response.dto';
 import { EventualityStatus } from '../enums/eventuality.enum';
+import { resolveQueueSortTimestamp } from './aps-queue-fifo.helper';
 
 export interface QueueDisplayDoctorRef {
   readonly firstName: string;
@@ -15,6 +16,7 @@ export interface QueueDisplaySourceRow {
   readonly queueNumber?: string | null;
   readonly status: EventualityStatus;
   readonly calledAt?: Date | string | null;
+  readonly queueSortAt?: Date | string | null;
   readonly admissionDate?: Date | string | null;
   readonly createdAt: Date | string;
   readonly doctorId?: string | null;
@@ -123,6 +125,7 @@ export interface QueueDisplayEntityInput {
   readonly queueNumber?: string | null;
   readonly status: EventualityStatus;
   readonly calledAt?: Date | string | null;
+  readonly queueSortAt?: Date | string | null;
   readonly admissionDate?: Date | string | null;
   readonly createdAt: Date | string;
   readonly doctorId?: string | null;
@@ -137,6 +140,7 @@ export function mapEntityToQueueSourceRow(e: QueueDisplayEntityInput): QueueDisp
     queueNumber: e.queueNumber ?? null,
     status: e.status,
     calledAt: e.calledAt ?? null,
+    queueSortAt: e.queueSortAt ?? null,
     admissionDate: e.admissionDate ?? null,
     createdAt: e.createdAt,
     doctorId: e.doctorId ?? null,
@@ -174,9 +178,8 @@ export function buildQueueDisplaySnapshot(
   });
 
   waitingRows.sort((a, b) => {
-    const admDiff =
-      toTimestampMs(a.admissionDate ?? a.createdAt) - toTimestampMs(b.admissionDate ?? b.createdAt);
-    if (admDiff !== 0) return admDiff;
+    const sortDiff = resolveQueueSortTimestamp(a) - resolveQueueSortTimestamp(b);
+    if (sortDiff !== 0) return sortDiff;
     return toTimestampMs(a.createdAt) - toTimestampMs(b.createdAt);
   });
 

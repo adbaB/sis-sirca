@@ -21,6 +21,7 @@ import {
 import {
   assertOrderVariantsExistInTx,
   createTreatmentOrderWithItemsInTx,
+  findCoveredNursingTreatmentItemIdsInTx,
   updatePendingSyncedOrderInTx,
 } from '../helpers/nursing-order-persistence.helper';
 import {
@@ -100,27 +101,40 @@ export class NursingOrdersCommandService {
       lock: { mode: 'pessimistic_write' },
     });
 
+    const activeOrAppliedIds = existingOrders
+      .filter(
+        (o) =>
+          o.status === TreatmentApplicationOrderStatus.IN_PROGRESS ||
+          o.status === TreatmentApplicationOrderStatus.APPLIED,
+      )
+      .map((o) => o.id);
+
+    const coveredTreatmentIds = await findCoveredNursingTreatmentItemIdsInTx(
+      manager,
+      activeOrAppliedIds,
+    );
+    if (coveredTreatmentIds === null) {
+      return null;
+    }
+
+    const uncoveredNursingItems = nursingItems.filter((item) => !coveredTreatmentIds.has(item.id));
+
     const pendingOrder = existingOrders.find((o) => canSyncOrderFromConsultation(o.status));
     if (pendingOrder) {
       return updatePendingSyncedOrderInTx(
         manager,
         pendingOrder,
-        nursingItems,
+        uncoveredNursingItems,
         clinicalIndications ?? null,
         doctorId,
       );
     }
 
-    const hasActiveOrApplied = existingOrders.some(
-      (o) =>
-        o.status === TreatmentApplicationOrderStatus.IN_PROGRESS ||
-        o.status === TreatmentApplicationOrderStatus.APPLIED,
-    );
-    if (hasActiveOrApplied || nursingItems.length === 0) {
+    if (uncoveredNursingItems.length === 0) {
       return null;
     }
 
-    const mappedItems: CreateTreatmentOrderItemDto[] = nursingItems.map((item) => ({
+    const mappedItems: CreateTreatmentOrderItemDto[] = uncoveredNursingItems.map((item) => ({
       treatmentItemId: item.id,
       inventoryVariantId: item.inventoryVariantId ?? null,
       medicationName: item.medicationName,

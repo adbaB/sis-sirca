@@ -223,6 +223,71 @@
       </div>
     </div>
 
+    {{#if interconsultationReports.length}}
+      {{#each interconsultationReports}}
+        <div style="margin-top: 24px; padding-top: 16px; border-top: 2px dashed #a7f3d0; page-break-inside: avoid;">
+          <div class="section-title">
+            {{#if this.isDischargeReport}}Informe de Interconsulta y Egreso Médico{{else}}Informe de Interconsulta Médica{{/if}} — Dr(a). {{ this.doctorFullName }} ({{ this.doctorSpecialty }})
+          </div>
+          <div class="info-box" style="margin-bottom: 8px;">
+            <div class="info-label">Motivo de Interconsulta {{#if this.requestingDoctorName}}(Solicitada por {{ this.requestingDoctorName }}){{/if}}</div>
+            <div class="info-value" style="font-weight: 500;">{{ this.reason }}</div>
+          </div>
+          <div class="cie10-box">
+            <div style="font-size: 10px; font-weight: 700; color: #065f46; margin-bottom: 2px;">
+              DIAGNÓSTICO DE INTERCONSULTA / EGRESO: <span style="font-size: 11.5px; color: #022c22;">{{ this.primaryCie10Formatted }}</span>
+            </div>
+            {{#if this.dischargeDiagnosis}}
+              <div style="font-size: 9.5px; color: #065f46; margin-top: 2px;">
+                <strong>Diagnóstico de Egreso:</strong> {{ this.dischargeDiagnosis }}
+              </div>
+            {{/if}}
+            {{#if this.secondaryCie10List.length}}
+              <div style="margin-top: 6px; font-size: 9.5px; color: #374151;">
+                <strong>Diagnósticos Secundarios:</strong>
+                <ul style="margin-left: 16px; margin-top: 2px;">
+                  {{#each this.secondaryCie10List}}
+                    <li><strong>{{ this.code }}</strong> - {{ this.description }}</li>
+                  {{/each}}
+                </ul>
+              </div>
+            {{/if}}
+          </div>
+          {{#if this.reasonForConsultation}}
+            <div class="info-box" style="margin-bottom: 8px;">
+              <div class="info-label">Motivo Evaluado</div>
+              <div class="info-value" style="font-weight: 500;">{{ this.reasonForConsultation }}</div>
+            </div>
+          {{/if}}
+          {{#if this.currentIllnessHtml}}
+            <div class="section-title">Evolución Clínica (Interconsulta)</div>
+            <div class="markdown-content">{{{ this.currentIllnessHtml }}}</div>
+          {{/if}}
+          {{#if this.physicalExamHtml}}
+            <div class="section-title">Examen Físico (Interconsulta)</div>
+            <div class="markdown-content">{{{ this.physicalExamHtml }}}</div>
+          {{/if}}
+          {{#if this.medicalReportHtml}}
+            <div class="section-title">Conducta Médica y Plan de Egreso</div>
+            <div class="markdown-content">{{{ this.medicalReportHtml }}}</div>
+          {{/if}}
+          <div class="signature-section" style="margin-top: 18px;">
+            <div class="signature-box">
+              {{#if this.doctorSignatureUrl}}
+                <img src="{{ this.doctorSignatureUrl }}" alt="Firma Interconsultante" class="signature-img" />
+              {{/if}}
+              <div style="font-weight: 700; font-size: 11px;">Dr(a). {{ this.doctorFullName }}</div>
+              <div style="font-size: 9.5px; color: var(--text-muted);">{{ this.doctorSpecialty }}</div>
+              <div style="font-size: 9px; color: var(--text-muted);">C.I.: {{ this.doctorIdCard }} • MPPS: {{ this.doctorMs }} {{#if this.doctorComezu}}• COMEZU: {{ this.doctorComezu }}{{/if}}</div>
+              {{#if this.signedAtFormatted}}
+                <div style="font-size: 8px; color: #9ca3af; margin-top: 2px;">Firmado digitalmente el {{ this.signedAtFormatted }}</div>
+              {{/if}}
+            </div>
+          </div>
+        </div>
+      {{/each}}
+    {{/if}}
+
     <div class="footer">
       Documento clínico generado y validado electrónicamente por SIRCA Planes de Salud C.A. • Validez legal médica.
     </div>

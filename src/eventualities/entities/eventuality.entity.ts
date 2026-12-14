@@ -21,6 +21,7 @@ import type { EventualityMovement } from './eventuality-movement.entity';
 import type { EventualityProviderInvoice } from './eventuality-provider-invoice.entity';
 import type { EventualityTreatmentItem } from './eventuality-treatment-item.entity';
 import type { EventualityServiceRequest } from './eventuality-service-request.entity';
+import type { EventualityInterconsultation } from './eventuality-interconsultation.entity';
 import type { Doctor } from '../../doctors/entities/doctor.entity';
 import type { MedicalService } from '../../plans/entities/medical-service.entity';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
@@ -68,6 +69,7 @@ const fk = (name: string, foreignKeyConstraintName: string) => ({
 @Check('CHK_eventualities_booking_pool', CHK_POOL)
 @Check('CHK_eventualities_priority_tier', CHK_TIER)
 @Check('CHK_eventualities_booking_channel', CHK_CHANNEL)
+@Check('CHK_eventualities_postpone_count', '"postpone_count" >= 0')
 export class Eventuality {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -192,8 +194,9 @@ export class Eventuality {
   @Column({ type: 'varchar', length: 20, name: 'queue_number', nullable: true })
   queueNumber?: string | null;
 
-  @Column({ type: 'timestamptz', name: 'called_at', nullable: true })
-  calledAt?: Date | null;
+  @Column({ type: 'timestamptz', name: 'called_at', nullable: true }) calledAt?: Date | null;
+  @Column({ type: 'timestamptz', name: 'queue_sort_at', nullable: true }) queueSortAt?: Date | null;
+  @Column({ type: 'int', name: 'postpone_count', default: 0 }) postponeCount: number;
 
   @Column({ type: 'varchar', length: 20, name: 'booking_pool', nullable: true })
   bookingPool?: BookingPool | null;
@@ -228,8 +231,9 @@ export class Eventuality {
   @OneToMany('EventualityServiceRequest', 'eventuality')
   serviceRequests?: EventualityServiceRequest[];
 
-  @OneToMany('Eventuality', 'parentEventuality')
-  childEventualities?: Eventuality[];
+  @OneToMany('Eventuality', 'parentEventuality') childEventualities?: Eventuality[];
+  @OneToMany('EventualityInterconsultation', 'eventuality')
+  interconsultations?: EventualityInterconsultation[];
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;

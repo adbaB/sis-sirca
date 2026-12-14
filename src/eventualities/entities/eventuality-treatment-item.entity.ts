@@ -11,7 +11,9 @@ import {
 } from 'typeorm';
 import { nullableDecimalTransformer } from '../../common/transformers/decimal.transformer';
 import type { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
+import type { Doctor } from '../../doctors/entities/doctor.entity';
 import type { Eventuality } from './eventuality.entity';
+import type { EventualityInterconsultation } from './eventuality-interconsultation.entity';
 
 export enum TreatmentApplicationMode {
   AMBULATORY_RECIPE = 'AMBULATORY_RECIPE',
@@ -91,6 +93,28 @@ export class EventualityTreatmentItem {
 
   @Column({ type: 'int', default: 0, name: 'sort_order' })
   sortOrder: number;
+
+  @Index('IDX_treatment_items_doctor_id')
+  @Column({ type: 'uuid', name: 'doctor_id', nullable: true })
+  doctorId?: string | null;
+
+  @ManyToOne('Doctor', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'doctor_id',
+    foreignKeyConstraintName: 'FK_treatment_items_doctor',
+  })
+  doctor?: Doctor | null;
+
+  @Index('IDX_treatment_items_interconsultation_id')
+  @Column({ type: 'uuid', name: 'interconsultation_id', nullable: true })
+  interconsultationId?: string | null;
+
+  @ManyToOne('EventualityInterconsultation', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({
+    name: 'interconsultation_id',
+    foreignKeyConstraintName: 'FK_treatment_items_interconsultation',
+  })
+  interconsultation?: EventualityInterconsultation | null;
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;

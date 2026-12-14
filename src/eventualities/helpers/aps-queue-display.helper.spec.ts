@@ -182,5 +182,35 @@ describe('aps-queue-display.helper', () => {
       }
       expect(serialized).not.toContain('GONZÁLEZ');
     });
+
+    it('orders waitingQueue by queueSortAt before admissionDate when a patient was postponed', () => {
+      const rows: QueueDisplaySourceRow[] = [
+        {
+          id: 'ev-1',
+          queueNumber: 'A-001',
+          status: EventualityStatus.DOCTOR_QUEUE,
+          calledAt: null,
+          queueSortAt: new Date('2026-11-29T13:00:00Z'),
+          admissionDate: new Date('2026-11-29T12:00:00Z'),
+          createdAt: new Date('2026-11-29T12:00:00Z'),
+          doctorId: null,
+          personName: 'PRIMERO POSPUESTO',
+        },
+        {
+          id: 'ev-2',
+          queueNumber: 'A-002',
+          status: EventualityStatus.DOCTOR_QUEUE,
+          calledAt: null,
+          queueSortAt: null,
+          admissionDate: new Date('2026-11-29T12:05:00Z'),
+          createdAt: new Date('2026-11-29T12:05:00Z'),
+          doctorId: null,
+          personName: 'SEGUNDO EN ESPERA',
+        },
+      ];
+
+      const snapshot = buildQueueDisplaySnapshot(rows, new Date('2026-11-29T13:05:00Z'));
+      expect(snapshot.nextUp.map((i) => i.queueNumber)).toEqual(['A-002', 'A-001']);
+    });
   });
 });

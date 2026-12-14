@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Res } from '@nestjs/common';
+import { Controller, Get, Param, ParseUUIDPipe, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { RequirePermissions } from '../../auth/decorators';
 import { EventualityPdfService } from '../services/eventuality-pdf.service';
@@ -22,8 +22,13 @@ export class EventualityPdfController {
   async downloadMedicalReportPdf(
     @Param('id', ParseUUIDPipe) id: string,
     @Res() res: Response,
+    @Query('interconsultationId', new ParseUUIDPipe({ optional: true }))
+    interconsultationId?: string,
   ): Promise<void> {
-    const result = await this.eventualityPdfService.generateMedicalReportPdf(id);
+    const result = await this.eventualityPdfService.generateMedicalReportPdf(
+      id,
+      interconsultationId,
+    );
     this.streamPdf(res, result);
   }
 

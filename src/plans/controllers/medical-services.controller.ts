@@ -26,13 +26,27 @@ export class MedicalServicesController {
   }
 
   @Get()
-  @RequirePermissions('read:plans', 'create:contracts')
+  @RequirePermissions(
+    'read:plans',
+    'create:contracts',
+    'attend:aps',
+    'attend:consultations',
+    'audit:medical',
+    'read:eventualities',
+  )
   findAll(@Query() query: QueryMedicalServicesDto) {
     return this.medicalServicesService.findAll(query);
   }
 
   @Get(':id')
-  @RequirePermissions('read:plans', 'create:contracts')
+  @RequirePermissions(
+    'read:plans',
+    'create:contracts',
+    'attend:aps',
+    'attend:consultations',
+    'audit:medical',
+    'read:eventualities',
+  )
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.medicalServicesService.findOne(id);
   }

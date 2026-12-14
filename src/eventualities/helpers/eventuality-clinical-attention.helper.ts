@@ -29,7 +29,11 @@ export const EVENTUALITY_CLINICAL_RELATIONS = [
   'doctor',
   'treatmentItems',
   'serviceRequests',
+  'serviceRequests.assignedDoctor',
   'childEventualities',
+  'interconsultations',
+  'interconsultations.assignedDoctor',
+  'interconsultations.requestingDoctor',
 ];
 
 export function applyConsultationReportFields(
@@ -148,9 +152,15 @@ export function applyExtractedMedicalReportResult(
   report.errorMessage = null;
 }
 
-export function mapTreatmentItemPayloads(eventualityId: string, dto: SaveApsConsultationDto) {
-  return (dto.treatmentItems ?? []).map((it, idx) => ({
+export function mapTreatmentItemPayloads(
+  eventualityId: string,
+  items: SaveApsConsultationDto['treatmentItems'],
+  meta?: { readonly doctorId?: string | null; readonly interconsultationId?: string | null },
+) {
+  return (items ?? []).map((it, idx) => ({
     eventualityId,
+    doctorId: meta?.doctorId ?? null,
+    interconsultationId: meta?.interconsultationId ?? null,
     medicationName: it.medicationName,
     presentation: it.presentation || null,
     dosage: it.dosage,

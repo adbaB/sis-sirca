@@ -93,6 +93,18 @@ describe('consultation-ownership.helper', () => {
     }
   });
 
+  it('allows Medico Consultas when assigned as interconsultant on an APS eventuality', () => {
+    expect(() =>
+      assertDoctorClinicalAccess({
+        userPermissions: ['attend:consultations'],
+        userDoctorId: 'doc-ic-2',
+        isMedicalAuditor: false,
+        eventuality: { type: EventualityType.APS, doctorId: 'doc-1' },
+        assignedInterconsultationDoctorIds: ['doc-ic-2'],
+      }),
+    ).not.toThrow();
+  });
+
   it('rejects users with no clinical write permissions', () => {
     expect(() =>
       assertDoctorClinicalAccess({
