@@ -1,13 +1,19 @@
 name: Deploy Sistema Sirca
 
-on: 
+on:
   push:
     branches:
       - master
+      - dev
+
+concurrency:
+  group: deploy-${{ github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    environment: ${{ github.ref_name == 'master' && 'production' || 'development' }}
 
     steps:
       - name: Descargar código
