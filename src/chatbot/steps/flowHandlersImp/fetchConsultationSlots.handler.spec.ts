@@ -86,7 +86,7 @@ describe('FetchConsultationSlotsHandler', () => {
       {
         id: '2026-12-02T08:00:00-04:00',
         title: '08:00 - 08:30',
-        description: 'Cupo General',
+        description: 'Disponible',
       },
     ]);
   });
