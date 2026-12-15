@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
 import { SentryCron } from '@sentry/nestjs';
 import * as Sentry from '@sentry/nestjs';
@@ -31,6 +32,8 @@ export class ContractSuspensionCron {
     @InjectRepository(Contract)
     private readonly contractRepository: Repository<Contract>,
     private readonly dataSource: DataSource,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -85,6 +88,25 @@ export class ContractSuspensionCron {
     this.logger.log(
       `Contract suspension check completed. ${suspendedContracts.length} contract(s) suspended.`,
     );
+
+    if (suspendedContracts.length > 0 && this.eventEmitter) {
+      const sampleCodes = suspendedContracts.slice(0, 10).map((c) => c.contractCode);
+      this.eventEmitter.emit('audit.record', {
+        actorType: 'SYSTEM',
+        actorDisplayName: 'Sistema (Cron Automático)',
+        actorRole: 'system',
+        module: 'CONTRACTS',
+        action: 'CONTRACT_CRON_SUSPEND',
+        actionLabel: 'Suspensión automática por mora',
+        entityType: 'Contract',
+        entityCode: sampleCodes[0] ?? null,
+        summary: `Cron suspendió ${suspendedContracts.length} contrato(s) por mora: ${sampleCodes.join(', ')}`,
+        metadata: {
+          count: suspendedContracts.length,
+          contractCodes: sampleCodes,
+        },
+      });
+    }
   }
 
   private async evaluateAndSuspend(

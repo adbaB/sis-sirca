@@ -39,6 +39,8 @@ import { DoctorsModule } from './doctors/doctors.module';
 import { Cie10Module } from './cie10/cie10.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { NursingModule } from './nursing/nursing.module';
+import { AuditLogsModule } from './audit-logs/audit-logs.module';
+import { AuditLogInterceptor } from './audit-logs/interceptors/audit-log.interceptor';
 
 interface RequestWithUser extends IncomingMessage {
   user?: { userId?: string; roleId?: string };
@@ -83,6 +85,7 @@ interface RequestWithUser extends IncomingMessage {
     Cie10Module,
     InventoryModule,
     NursingModule,
+    AuditLogsModule,
     LoggerModule.forRootAsync({
       inject: [config.KEY],
       useFactory: (configService: ReturnType<typeof config>) => {
@@ -158,6 +161,10 @@ interface RequestWithUser extends IncomingMessage {
     {
       provide: APP_INTERCEPTOR,
       useClass: ContextInterceptor,
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: AuditLogInterceptor,
     },
   ],
 })
