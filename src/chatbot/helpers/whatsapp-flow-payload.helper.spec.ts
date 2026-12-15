@@ -21,7 +21,7 @@ describe('whatsapp-flow-payload.helper', () => {
       'realizar_pago',
       'agendar_consulta',
     ]);
-    expect(buttons[2].reply.title).toBe('Agendar Consulta 🩺');
+    expect(buttons[2].reply.title).toBe('Citas Médicas 🩺');
   });
 
   it('buildFlowInteractivePayload preserva los defaults del flujo de pagos', () => {

@@ -5,6 +5,7 @@ import { AwsService } from '../../aws/aws.service';
 import { EmailService } from '../../email/email.service';
 import { ChatbotService } from './chatbot.service';
 import { EventualitiesService } from '../../eventualities/services/eventualities.service';
+import { EventualityConsultationLifecycleService } from '../../eventualities/services/eventuality-consultation-lifecycle.service';
 import { EventualityConsultationService } from '../../eventualities/services/eventuality-consultation.service';
 import { BookingChannel } from '../../eventualities/enums/consultation-fairness.enum';
 import { ChatbotConsultationService } from './chatbot-consultation.service';
@@ -72,6 +73,10 @@ describe('ChatbotService', () => {
     scheduleConsultation: jest.fn(),
   };
 
+  const mockLifecycleService = {
+    rescheduleConsultation: jest.fn(),
+  };
+
   let mockRedisStore: Map<string, string>;
   let mockRedis: {
     get: jest.Mock;
@@ -131,6 +136,10 @@ describe('ChatbotService', () => {
         {
           provide: EventualityConsultationService,
           useValue: mockEventualityConsultationService,
+        },
+        {
+          provide: EventualityConsultationLifecycleService,
+          useValue: mockLifecycleService,
         },
         ChatbotConsultationService,
         MetaWhatsappService,
@@ -267,7 +276,7 @@ describe('ChatbotService', () => {
                 expect.objectContaining({
                   reply: expect.objectContaining({
                     id: 'agendar_consulta',
-                    title: 'Agendar Consulta 🩺',
+                    title: 'Citas Médicas 🩺',
                   }),
                 }),
               ]),

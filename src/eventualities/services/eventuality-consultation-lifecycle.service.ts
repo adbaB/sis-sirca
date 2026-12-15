@@ -16,12 +16,16 @@ import {
   CancelConsultationDto,
   FindDoctorConsultationsCalendarDto,
   RescheduleConsultationDto,
+  type RescheduleConsultationOptions,
 } from '../dto/schedule-consultation.dto';
 import { Eventuality } from '../entities/eventuality.entity';
 import { EventualityMedicalReport } from '../entities/eventuality-medical-report.entity';
+import { BookingChannel } from '../enums/consultation-fairness.enum';
 import { EventualityStatus, EventualityType } from '../enums/eventuality.enum';
 import { queryDoctorConsultationsCalendar } from '../helpers/consultation-artifacts.helper';
 import { assertDoctorClinicalAccess } from '../helpers/consultation-ownership.helper';
+import { evaluateRescheduleWindow } from '../helpers/consultation-reschedule.helper';
+import { ConsultationFairnessService } from './consultation-fairness.service';
 
 @Injectable()
 export class EventualityConsultationLifecycleService {
@@ -29,6 +33,7 @@ export class EventualityConsultationLifecycleService {
     private readonly dataSource: DataSource,
     private readonly coveragePeriodService: CoveragePeriodService,
     private readonly doctorScheduleService: DoctorScheduleService,
+    private readonly consultationFairnessService: ConsultationFairnessService,
   ) {}
 
   @Transactional()
@@ -36,10 +41,14 @@ export class EventualityConsultationLifecycleService {
     id: string,
     dto: RescheduleConsultationDto,
     userId?: string,
+    options?: RescheduleConsultationOptions,
   ): Promise<Eventuality> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
     const evtRepo = em.getRepository(Eventuality);
-    const eventuality = await evtRepo.findOne({ where: { id } });
+    const eventuality = await evtRepo.findOne({
+      where: { id },
+      relations: { person: true, doctor: true },
+    });
     if (!eventuality) throw new EntityNotFoundException('Eventualidad de consulta', id);
     await this.assertNotAuditor(em, userId, eventuality, 'reprogramar citas');
 
@@ -48,10 +57,44 @@ export class EventualityConsultationLifecycleService {
         `Solo se pueden reprogramar consultas en estado SCHEDULED (actual: ${eventuality.status}).`,
       );
     }
+    if (
+      options?.expectedContractPersonId &&
+      eventuality.contractPersonId !== options.expectedContractPersonId
+    ) {
+      throw new InvalidDomainOperationException(
+        'La cita indicada no corresponde al afiliado seleccionado.',
+      );
+    }
+    if (options?.minHoursBefore !== undefined) {
+      const windowCheck = evaluateRescheduleWindow(
+        eventuality.admissionDate,
+        new Date(),
+        options.minHoursBefore,
+      );
+      if (windowCheck.status === 'BLOCKED') {
+        throw new InvalidDomainOperationException(windowCheck.reason);
+      }
+    }
+
     const targetDoctorId = dto.doctorId || eventuality.doctorId;
     if (!targetDoctorId)
       throw new InvalidDomainOperationException('La consulta debe tener un médico asignado.');
-    const doctor = await this.validateDoctorAndSlot(em, targetDoctorId, dto.scheduledAt, id);
+    const doctor = await this.validateEligibleDoctor(em, targetDoctorId);
+
+    if (options?.enforceFairness) {
+      const fairness = await this.consultationFairnessService.acquireLockAndEvaluate(em, {
+        contractPersonId: eventuality.contractPersonId,
+        doctor,
+        scheduledAt: dto.scheduledAt,
+        bookingChannel: options.bookingChannel ?? BookingChannel.WHATSAPP,
+        isMedicalFollowUp: Boolean(eventuality.isMedicalFollowUp),
+        excludeEventualityId: id,
+      });
+      eventuality.bookingPool = fairness.bookingPool;
+      eventuality.priorityTier = fairness.priorityTier;
+    }
+
+    await this.validateDoctorSlot(doctor, dto.scheduledAt, id);
     const newDate = new Date(dto.scheduledAt);
     eventuality.doctorId = doctor.id;
     eventuality.admissionDate = newDate;
@@ -66,7 +109,10 @@ export class EventualityConsultationLifecycleService {
       report.doctorId = doctor.id;
       await reportRepo.save(report);
     }
-    return evtRepo.save(eventuality);
+    const saved = await evtRepo.save(eventuality);
+    saved.person = eventuality.person;
+    saved.doctor = doctor;
+    return saved;
   }
 
   @Transactional()
@@ -131,12 +177,7 @@ export class EventualityConsultationLifecycleService {
     });
   }
 
-  private async validateDoctorAndSlot(
-    em: EntityManager,
-    doctorId: string,
-    scheduledAt: string,
-    excludeId?: string,
-  ): Promise<Doctor> {
+  private async validateEligibleDoctor(em: EntityManager, doctorId: string): Promise<Doctor> {
     const doctor = await em.getRepository(Doctor).findOne({ where: { id: doctorId } });
     if (!doctor || !doctor.isActive) throw new EntityNotFoundException('Médico activo', doctorId);
     if (doctor.isMedicalAuditor) {
@@ -149,6 +190,14 @@ export class EventualityConsultationLifecycleService {
         'El médico seleccionado no está habilitado para agendar citas programadas.',
       );
     }
+    return doctor;
+  }
+
+  private async validateDoctorSlot(
+    doctor: Doctor,
+    scheduledAt: string,
+    excludeId?: string,
+  ): Promise<void> {
     const check = await this.doctorScheduleService.validateSlotForDoctor({
       doctor,
       scheduledAt,
@@ -156,6 +205,5 @@ export class EventualityConsultationLifecycleService {
     });
     if (!check.valid)
       throw new InvalidDomainOperationException(check.reason || 'Turno no disponible.');
-    return doctor;
   }
 }

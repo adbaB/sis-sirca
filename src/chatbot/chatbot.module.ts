@@ -31,11 +31,15 @@ import { Invoice } from '../billing/invoices/entities/invoice.entity';
 import { ContractCoveragePeriod } from '../contracts/entities/contract-coverage-period.entity';
 import { ContractPerson } from '../contracts/entities/contract-person.entity';
 import { Doctor } from '../doctors/entities/doctor.entity';
+import { Eventuality } from '../eventualities/entities/eventuality.entity';
 import { Person } from '../persons/entities/person.entity';
 import { ChatbotConsultationService } from './services/chatbot-consultation.service';
+import { ConsultationEligibilityResolverService } from './services/consultation-eligibility-resolver.service';
 import { FetchConsultationAffiliatesHandler } from './steps/flowHandlersImp/fetchConsultationAffiliates.handler';
+import { FetchConsultationDatesHandler } from './steps/flowHandlersImp/fetchConsultationDates.handler';
 import { FetchConsultationDoctorsHandler } from './steps/flowHandlersImp/fetchConsultationDoctors.handler';
 import { FetchConsultationSlotsHandler } from './steps/flowHandlersImp/fetchConsultationSlots.handler';
+import { FetchConsultationSpecialtiesHandler } from './steps/flowHandlersImp/fetchConsultationSpecialties.handler';
 
 const stepHandlersProvider = {
   provide: 'STEP_HANDLERS',
@@ -65,7 +69,9 @@ const flowHandlersProvider = {
     FetchInvoiceHandler,
     FetchPaymentDetailHandler,
     FetchConsultationAffiliatesHandler,
+    FetchConsultationSpecialtiesHandler,
     FetchConsultationDoctorsHandler,
+    FetchConsultationDatesHandler,
     FetchConsultationSlotsHandler,
   ],
 };
@@ -87,6 +93,7 @@ const flowHandlersProvider = {
       ContractPerson,
       ContractCoveragePeriod,
       Doctor,
+      Eventuality,
     ]),
   ],
   controllers: [ChatbotController, ChatbotAnalyticsController],
@@ -99,6 +106,7 @@ const flowHandlersProvider = {
     ChatbotStateService,
     ChatbotPaymentService,
     ChatbotConsultationService,
+    ConsultationEligibilityResolverService,
     AwaitingCaptureStep,
     AwaitingZelleHolderStep,
     AwaitingConfirmationStep,
@@ -112,7 +120,9 @@ const flowHandlersProvider = {
     FetchInvoiceHandler,
     FetchPaymentDetailHandler,
     FetchConsultationAffiliatesHandler,
+    FetchConsultationSpecialtiesHandler,
     FetchConsultationDoctorsHandler,
+    FetchConsultationDatesHandler,
     FetchConsultationSlotsHandler,
     flowHandlersProvider,
   ],

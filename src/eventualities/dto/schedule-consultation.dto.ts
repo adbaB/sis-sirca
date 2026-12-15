@@ -18,6 +18,7 @@ export {
   CancelConsultationDto,
   FindDoctorConsultationsCalendarDto,
   RescheduleConsultationDto,
+  type RescheduleConsultationOptions,
 } from './consultation-lifecycle.dto';
 
 const trimValue = ({ value }: { value: unknown }) =>

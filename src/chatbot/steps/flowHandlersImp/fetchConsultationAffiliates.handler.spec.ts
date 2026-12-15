@@ -3,10 +3,10 @@ import { Repository } from 'typeorm';
 import { ContractCoveragePeriod } from '../../../contracts/entities/contract-coverage-period.entity';
 import { ContractPerson, PersonRole } from '../../../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../../../contracts/entities/contract.entity';
-import { Doctor } from '../../../doctors/entities/doctor.entity';
 import { PriorityTier } from '../../../eventualities/enums/consultation-fairness.enum';
 import { ConsultationFairnessService } from '../../../eventualities/services/consultation-fairness.service';
 import { Person } from '../../../persons/entities/person.entity';
+import { ConsultationEligibilityResolverService } from '../../services/consultation-eligibility-resolver.service';
 import { FetchConsultationAffiliatesHandler } from './fetchConsultationAffiliates.handler';
 
 describe('FetchConsultationAffiliatesHandler', () => {
@@ -16,11 +16,6 @@ describe('FetchConsultationAffiliatesHandler', () => {
     const periodRepo = {
       find: vi.fn().mockResolvedValue([]),
     } as unknown as Repository<ContractCoveragePeriod>;
-    const doctorRepo = {
-      find: vi
-        .fn()
-        .mockResolvedValue([{ specialty: 'Medicina General' }, { specialty: 'Pediatría' }]),
-    } as unknown as Repository<Doctor>;
     const fairnessService = {
       getFairnessStatus: vi.fn().mockResolvedValue({
         priorityTier: PriorityTier.LOW,
@@ -29,20 +24,31 @@ describe('FetchConsultationAffiliatesHandler', () => {
         nextOpeningDate: null,
       }),
     } as unknown as ConsultationFairnessService;
+    const eligibilityResolver = {
+      findActiveFutureAppointment: vi.fn().mockResolvedValue(null),
+      buildAffiliateNextScreen: vi.fn().mockResolvedValue({
+        status: 'READY',
+        ok: true,
+        response: {
+          screen: 'SCREEN_CONSULTATION_SPECIALTY',
+          data: { specialties: [{ id: 'Pediatría', title: 'Pediatría' }] },
+        },
+      }),
+    } as unknown as ConsultationEligibilityResolverService;
 
     return {
       handler: new FetchConsultationAffiliatesHandler(
         personRepo,
         cpRepo,
         periodRepo,
-        doctorRepo,
         fairnessService,
+        eligibilityResolver,
       ),
       personRepo,
       cpRepo,
       periodRepo,
-      doctorRepo,
       fairnessService,
+      eligibilityResolver,
     };
   };
 
@@ -55,9 +61,16 @@ describe('FetchConsultationAffiliatesHandler', () => {
     expect(handler.canHandle({ data: { action: 'fetch_invoices' } })).toBe(false);
   });
 
-  it('retorna error si el contrato está SUSPENDED', async () => {
+  it('notifica dentro del Flow si la cédula no existe, está SUSPENDED o en carencia de 7 días', async () => {
     const { handler, personRepo } = createHandler();
-    vi.mocked(personRepo.findOne).mockResolvedValue({
+
+    vi.mocked(personRepo.findOne).mockResolvedValueOnce(null);
+    const notFound = await handler.handle({ doc_type: 'V', doc_number: '9999999' });
+    expect(notFound.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
+    expect(notFound.data.has_error).toBe(true);
+    expect(String(notFound.data.error_title)).toContain('no encontrada');
+
+    vi.mocked(personRepo.findOne).mockResolvedValueOnce({
       id: 'p-1',
       contractPersons: [
         {
@@ -68,14 +81,56 @@ describe('FetchConsultationAffiliatesHandler', () => {
         },
       ],
     } as unknown as Person);
+    const suspended = await handler.handle({ doc_type: 'V', doc_number: '12345678' });
+    expect(suspended.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
+    expect(suspended.data.has_error).toBe(true);
+    expect(String(suspended.data.error_text)).toContain('SUSPENDIDO');
 
-    const res = await handler.handle({ doc_type: 'V', doc_number: '12345678' });
-    expect(res.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
-    expect(res.data.error).toBe(true);
-    expect(String(res.data.error_message)).toContain('SUSPENDIDO');
+    vi.mocked(personRepo.findOne).mockResolvedValueOnce({
+      id: 'p-2',
+      contractPersons: [
+        {
+          id: 'cp-2',
+          role: PersonRole.TITULAR,
+          contract: {
+            id: 'c-2',
+            status: ContractStatus.ACTIVE,
+            reactivationEligibleAt: new Date(Date.now() + 5 * 24 * 60 * 60 * 1000),
+          },
+          person: { id: 'p-2', name: 'Luis Mora' },
+        },
+      ],
+    } as unknown as Person);
+    const grace = await handler.handle({ doc_type: 'V', doc_number: '87654321' });
+    expect(grace.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
+    expect(grace.data.has_error).toBe(true);
+    expect(String(grace.data.error_text)).toContain('carencia de 7 días');
   });
 
-  it('retorna afiliados activos con cobertura (o personal interno) y especialidades', async () => {
+  it('salta directo a la siguiente pantalla si hay un único afiliado elegible', async () => {
+    const { handler, personRepo, periodRepo, eligibilityResolver } = createHandler();
+    const singleCp = {
+      id: 'cp-1',
+      role: PersonRole.TITULAR,
+      contract: { id: 'c-1', status: ContractStatus.ACTIVE, isInternalStaff: false },
+      person: { id: 'p-1', name: 'Carlos Ruiz' },
+      plan: { name: 'Plan Integral' },
+    } as unknown as ContractPerson;
+
+    vi.mocked(personRepo.findOne).mockResolvedValue({
+      id: 'p-1',
+      contractPersons: [singleCp],
+    } as unknown as Person);
+    vi.mocked(periodRepo.find).mockResolvedValue([
+      { contractPersonId: 'cp-1', remainingCoverage: 500 },
+    ] as unknown as ContractCoveragePeriod[]);
+
+    const res = await handler.handle({ doc_type: 'v', doc_number: '12345678' });
+    expect(eligibilityResolver.buildAffiliateNextScreen).toHaveBeenCalledWith(singleCp);
+    expect(res.screen).toBe('SCREEN_CONSULTATION_SPECIALTY');
+  });
+
+  it('muestra SCREEN_CONSULTATION_BENEFICIARY cuando el titular tiene más de un afiliado con cobertura', async () => {
     const { handler, personRepo, cpRepo, periodRepo } = createHandler();
     const titularCp = {
       id: 'cp-1',
@@ -100,17 +155,12 @@ describe('FetchConsultationAffiliatesHandler', () => {
     vi.mocked(cpRepo.find).mockResolvedValue([titularCp, childCp]);
     vi.mocked(periodRepo.find).mockResolvedValue([
       { contractPersonId: 'cp-1', remainingCoverage: 500 },
-      { contractPersonId: 'cp-2', remainingCoverage: 0 },
+      { contractPersonId: 'cp-2', remainingCoverage: 300 },
     ] as unknown as ContractCoveragePeriod[]);
 
     const res = await handler.handle({ doc_type: 'v', doc_number: '12345678' });
     expect(res.screen).toBe('SCREEN_CONSULTATION_BENEFICIARY');
-    expect(res.data.affiliates).toHaveLength(1);
-    expect((res.data.affiliates as Array<{ id: string }>)[0].id).toBe('cp-1');
-    expect((res.data.specialties as Array<{ id: string }>).map((s) => s.id)).toEqual([
-      'ALL',
-      'Medicina General',
-      'Pediatría',
-    ]);
+    expect(res.data.affiliates).toHaveLength(2);
+    expect(res.data.has_error).toBe(false);
   });
 });

@@ -3,9 +3,12 @@ import { CARACAS_ZONE } from '../../common/utils/date.util';
 import { ContractCoveragePeriod } from '../../contracts/entities/contract-coverage-period.entity';
 import { ContractPersonExclusion } from '../../contracts/entities/contract-person-exclusion.entity';
 import { ContractPerson, PersonRole } from '../../contracts/entities/contract-person.entity';
-import { ContractStatus } from '../../contracts/entities/contract.entity';
+import { Contract, ContractStatus } from '../../contracts/entities/contract.entity';
 import { Doctor } from '../../doctors/entities/doctor.entity';
-import { ConsultationFairnessStatusResponse } from '../../eventualities/dto/consultation-fairness.dto';
+import type {
+  ConsultationAvailabilityDay,
+  ConsultationFairnessStatusResponse,
+} from '../../eventualities/dto/consultation-fairness.dto';
 import { PriorityTier } from '../../eventualities/enums/consultation-fairness.enum';
 import { evaluateServiceEligibility } from '../../eventualities/helpers/service-eligibility.helper';
 import { PlanService } from '../../plans/entities/plan-service.entity';
@@ -21,12 +24,15 @@ const TIER_LABELS: Record<PriorityTier, string> = {
 export function mapAffiliateFlowOption(
   cp: ContractPerson,
   fairness: ConsultationFairnessStatusResponse,
+  hasActiveAppointment = false,
 ) {
   const roleLabel = cp.role === PersonRole.TITULAR ? 'Titular' : 'Afiliado';
   const planName = cp.plan?.name ?? cp.person?.plan?.name ?? 'Plan SIRCA';
-  const capacity = fairness.canBookNow
-    ? `${TIER_LABELS[fairness.priorityTier]} (${fairness.horizonDays}d)`
-    : `Límite alcanzado${fairness.nextOpeningDate ? ` • Próx: ${fairness.nextOpeningDate}` : ''}`;
+  const capacity = hasActiveAppointment
+    ? 'Cita activa (gestionar)'
+    : fairness.canBookNow
+      ? `${TIER_LABELS[fairness.priorityTier]} (${fairness.horizonDays}d)`
+      : `Límite alcanzado${fairness.nextOpeningDate ? ` • Próx: ${fairness.nextOpeningDate}` : ''}`;
   return {
     id: cp.id,
     title: (cp.person?.name || 'Afiliado').slice(0, 30),
@@ -43,6 +49,7 @@ export function filterDoctorsByPlanCoverage(
   exclusions: ContractPersonExclusion[],
 ): Doctor[] {
   const psByServiceId = new Map(planServices.map((ps) => [ps.medicalServiceId, ps]));
+  const affiliationDate = cp.affiliationDate ?? cp.contract?.affiliationDate ?? new Date();
   return doctors.filter((doc) => {
     if (!doc.defaultMedicalServiceId || !doc.defaultMedicalService) return true;
     const result = evaluateServiceEligibility({
@@ -50,7 +57,7 @@ export function filterDoctorsByPlanCoverage(
       planName,
       planService: psByServiceId.get(doc.defaultMedicalServiceId) ?? null,
       exclusions,
-      affiliationDate: cp.affiliationDate,
+      affiliationDate,
     });
     return result.status === 'COVERED';
   });
@@ -65,15 +72,40 @@ export function formatCaracasAppointmentDateTime(dateInput: Date | string): stri
   return dt.isValid ? dt.toFormat('dd/MM/yyyy hh:mm a') : String(dateInput);
 }
 
-/** Construye opciones únicas de especialidad médica para Dropdown del Flow. */
-export function buildSpecialtyFlowOptions(doctors: readonly Pick<Doctor, 'specialty'>[]) {
+/** Construye opciones únicas de especialidad médica cubiertas por el plan (sin opción genérica ALL). */
+export function buildCoveredSpecialtyOptions(doctors: readonly Pick<Doctor, 'specialty'>[]) {
   const unique = Array.from(
     new Set(doctors.map((d) => d.specialty?.trim()).filter((s): s is string => Boolean(s))),
-  ).sort();
-  return [
-    { id: 'ALL', title: 'Todas las especialidades' },
-    ...unique.map((s) => ({ id: s, title: s.slice(0, 30) })),
-  ];
+  ).sort((a, b) => a.localeCompare(b, 'es'));
+  return unique.map((s) => ({ id: s, title: s.slice(0, 30) }));
+}
+
+/** Extrae las fechas YYYY-MM-DD sin cupos elegibles para CalendarPicker.unavailable-dates. */
+export function extractUnavailableDates(
+  days: readonly Pick<ConsultationAvailabilityDay, 'date' | 'eligibleCount'>[],
+): string[] {
+  return days.filter((d) => d.eligibleCount <= 0).map((d) => d.date);
+}
+
+/** Evalúa si un contrato activo está en ventana de carencia de 7 días tras reactivación por mora. */
+export function isContractInReactivationGrace(
+  contract: Pick<Contract, 'reactivationEligibleAt'> | null | undefined,
+  now: Date = new Date(),
+): { readonly inGrace: boolean; readonly eligibleDateLabel: string | null } {
+  const eligibleAt = contract?.reactivationEligibleAt;
+  if (!eligibleAt) return { inGrace: false, eligibleDateLabel: null };
+  const eligibleDt =
+    eligibleAt instanceof Date
+      ? DateTime.fromJSDate(eligibleAt).setZone(CARACAS_ZONE)
+      : DateTime.fromISO(String(eligibleAt), { zone: CARACAS_ZONE }).setZone(CARACAS_ZONE);
+  const nowDt = DateTime.fromJSDate(now).setZone(CARACAS_ZONE);
+  if (!eligibleDt.isValid || eligibleDt.toMillis() <= nowDt.toMillis()) {
+    return { inGrace: false, eligibleDateLabel: null };
+  }
+  return {
+    inGrace: true,
+    eligibleDateLabel: eligibleDt.toFormat('dd/MM/yyyy'),
+  };
 }
 
 /** Filtra afiliados de contratos activos con saldo positivo o contrato interno SIRCA. */
@@ -91,7 +123,22 @@ export function filterEligibleConsultationAffiliates(
   );
 }
 
-/** Valida campos obligatorios de entrada en acciones DATA_EXCHANGE del Flow de consultas. */
+/** Construye una respuesta de error compatible con el esquema v7.3 de SCREEN_CONSULTATION_IDENTIFICATION. */
+export function buildIdentificationErrorResponse(
+  errorTitle: string,
+  errorText: string,
+): FlowResponse {
+  return {
+    screen: 'SCREEN_CONSULTATION_IDENTIFICATION',
+    data: {
+      has_error: true,
+      error_title: errorTitle,
+      error_text: errorText,
+    },
+  };
+}
+
+/** Valida campos obligatorios de entrada en acciones DATA_EXCHANGE del Flow de consultas v7.3. */
 export function validateConsultationDataExchange(body: FlowDecryptedPayload): FlowResponse | null {
   const data = body.data || {};
   const dataAction = data.action;
@@ -106,28 +153,64 @@ export function validateConsultationDataExchange(body: FlowDecryptedPayload): Fl
       typeof data.doc_number !== 'string' ||
       typeof data.doc_type !== 'string'
     ) {
-      return {
-        screen: 'SCREEN_CONSULTATION_IDENTIFICATION',
-        data: { error: true, error_message: 'Tipo y número de documento son requeridos.' },
-      };
+      return buildIdentificationErrorResponse(
+        'Datos requeridos',
+        'Tipo y número de documento son obligatorios para continuar.',
+      );
+    }
+  }
+
+  if (
+    dataAction === 'fetch_consultation_specialties' ||
+    (!dataAction && body.screen === 'SCREEN_CONSULTATION_BENEFICIARY')
+  ) {
+    if (!data.contract_person_id || typeof data.contract_person_id !== 'string') {
+      return buildIdentificationErrorResponse(
+        'Afiliado no seleccionado',
+        'Debe seleccionar un afiliado válido para continuar.',
+      );
     }
   }
 
   if (
     dataAction === 'fetch_consultation_doctors' ||
-    (!dataAction && body.screen === 'SCREEN_CONSULTATION_BENEFICIARY')
+    (!dataAction && body.screen === 'SCREEN_CONSULTATION_SPECIALTY')
   ) {
-    if (!data.contract_person_id || typeof data.contract_person_id !== 'string') {
-      return {
-        screen: 'SCREEN_CONSULTATION_BENEFICIARY',
-        data: { error: true, error_message: 'Debe seleccionar un afiliado válido.' },
-      };
+    if (
+      !data.contract_person_id ||
+      !data.specialty ||
+      typeof data.contract_person_id !== 'string' ||
+      typeof data.specialty !== 'string'
+    ) {
+      return buildIdentificationErrorResponse(
+        'Especialidad requerida',
+        'Debe seleccionar una especialidad médica válida para continuar.',
+      );
+    }
+  }
+
+  if (
+    dataAction === 'fetch_consultation_dates' ||
+    (!dataAction &&
+      (body.screen === 'SCREEN_CONSULTATION_DOCTOR' ||
+        body.screen === 'SCREEN_CONSULTATION_MANAGE_EXISTING'))
+  ) {
+    if (
+      !data.contract_person_id ||
+      !data.doctor_id ||
+      typeof data.contract_person_id !== 'string' ||
+      typeof data.doctor_id !== 'string'
+    ) {
+      return buildIdentificationErrorResponse(
+        'Médico requerido',
+        'Debe seleccionar un médico válido para consultar fechas disponibles.',
+      );
     }
   }
 
   if (
     dataAction === 'fetch_consultation_slots' ||
-    (!dataAction && body.screen === 'SCREEN_CONSULTATION_DOCTOR_DATE')
+    (!dataAction && body.screen === 'SCREEN_CONSULTATION_DATE')
   ) {
     if (
       !data.contract_person_id ||
@@ -137,10 +220,10 @@ export function validateConsultationDataExchange(body: FlowDecryptedPayload): Fl
       typeof data.doctor_id !== 'string' ||
       typeof data.consultation_date !== 'string'
     ) {
-      return {
-        screen: 'SCREEN_CONSULTATION_DOCTOR_DATE',
-        data: { error: true, error_message: 'Debe seleccionar médico y fecha válidos.' },
-      };
+      return buildIdentificationErrorResponse(
+        'Fecha requerida',
+        'Debe seleccionar una fecha habilitada para ver los horarios disponibles.',
+      );
     }
   }
 

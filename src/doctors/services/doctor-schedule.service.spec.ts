@@ -87,4 +87,41 @@ describe('DoctorScheduleService', () => {
     expect(updated.weeklySchedule).toHaveLength(1);
     expect(doctorRepo.save).toHaveBeenCalledTimes(1);
   });
+
+  it('excludes excludeEventualityId when computing doctor availability for rescheduling', async () => {
+    const futureDate = '2099-05-04'; // Monday
+    const qbMock = {
+      where: vi.fn().mockReturnThis(),
+      andWhere: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      getMany: vi.fn().mockResolvedValue([
+        {
+          id: 'evt-reschedule',
+          admissionDate: new Date(`${futureDate}T12:00:00Z`), // 08:00 Caracas
+          status: 'SCHEDULED',
+        },
+      ]),
+    };
+    eventualityRepo.createQueryBuilder.mockReturnValue(qbMock);
+    doctorRepo.findOne.mockResolvedValue({
+      id: 'doc-1',
+      consultationDurationMinutes: 60,
+      maxDailyConsultations: 1,
+      maxWeeklyConsultations: null,
+      maxMonthlyConsultations: null,
+      weeklySchedule: [{ dayOfWeek: 1, enabled: true, startTime: '08:00', endTime: '10:00' }],
+    } as unknown as Doctor);
+
+    const withoutExclude = await service.getDoctorAvailability('doc-1', futureDate, futureDate);
+    expect(withoutExclude.days[0].availableCount).toBe(0);
+
+    const withExclude = await service.getDoctorAvailability(
+      'doc-1',
+      futureDate,
+      futureDate,
+      'evt-reschedule',
+    );
+    expect(withExclude.days[0].availableCount).toBe(1);
+    expect(withExclude.days[0].slots.every((s) => s.status === 'AVAILABLE')).toBe(true);
+  });
 });

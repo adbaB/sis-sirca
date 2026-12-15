@@ -84,7 +84,13 @@ export class MetaFlowService {
       const targetScreen = body.screen?.startsWith('SCREEN_CONSULTATION_')
         ? 'SCREEN_CONSULTATION_IDENTIFICATION'
         : 'SCREEN_IDENTIFICATION';
-      return { screen: targetScreen, data: {} };
+      return {
+        screen: targetScreen,
+        data:
+          targetScreen === 'SCREEN_CONSULTATION_IDENTIFICATION'
+            ? { has_error: false, error_title: '', error_text: '' }
+            : {},
+      };
     }
     if (action === 'DATA_EXCHANGE') {
       const data = body.data || {};

@@ -7,12 +7,12 @@ import {
 } from '../../../contracts/entities/contract-coverage-period.entity';
 import { ContractPerson, PersonRole } from '../../../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../../../contracts/entities/contract.entity';
-import { Doctor } from '../../../doctors/entities/doctor.entity';
 import { ConsultationFairnessService } from '../../../eventualities/services/consultation-fairness.service';
 import { Person, TypeIdentityCard } from '../../../persons/entities/person.entity';
 import {
-  buildSpecialtyFlowOptions,
+  buildIdentificationErrorResponse,
   filterEligibleConsultationAffiliates,
+  isContractInReactivationGrace,
   mapAffiliateFlowOption,
 } from '../../helpers/consultation-flow.helper';
 import type {
@@ -20,6 +20,7 @@ import type {
   FlowDecryptedPayload,
   FlowResponse,
 } from '../../interfaces/flow.interface';
+import { ConsultationEligibilityResolverService } from '../../services/consultation-eligibility-resolver.service';
 import { FlowActionHandler } from '../flow-handler.interface';
 
 @Injectable()
@@ -29,9 +30,9 @@ export class FetchConsultationAffiliatesHandler implements FlowActionHandler {
     @InjectRepository(ContractPerson) private readonly cpRepo: Repository<ContractPerson>,
     @InjectRepository(ContractCoveragePeriod)
     private readonly periodRepo: Repository<ContractCoveragePeriod>,
-    @InjectRepository(Doctor) private readonly doctorRepo: Repository<Doctor>,
     @Inject(forwardRef(() => ConsultationFairnessService))
     private readonly consultationFairnessService: ConsultationFairnessService,
+    private readonly eligibilityResolver: ConsultationEligibilityResolverService,
   ) {}
 
   canHandle(payload: FlowDecryptedPayload): boolean {
@@ -46,53 +47,80 @@ export class FetchConsultationAffiliatesHandler implements FlowActionHandler {
     const { doc_type, doc_number } = data as unknown as FetchConsultationAffiliatesData;
     const cleanDoc = typeof doc_number === 'string' ? doc_number.trim() : '';
     const cleanType = typeof doc_type === 'string' ? doc_type.trim().toUpperCase() : '';
+
     const person = await this.personRepo.findOne({
       where: { typeIdentityCard: cleanType as TypeIdentityCard, identityCard: cleanDoc },
-      relations: { contractPersons: { contract: true, person: true, plan: true } },
+      relations: { contractPersons: { contract: true, person: { plan: true }, plan: true } },
     });
 
     const allCps = await this.collectAffiliates(person);
-    if (allCps.length === 0)
-      return this.err('No se encontró un afiliado registrado con ese documento.');
+    if (allCps.length === 0) {
+      return buildIdentificationErrorResponse(
+        'Cédula no encontrada',
+        'No se encontró un afiliado registrado con ese documento. Verifica los datos e intenta nuevamente.',
+      );
+    }
+
     const activeCps = allCps.filter((cp) => cp.contract?.status === ContractStatus.ACTIVE);
     if (activeCps.length === 0) {
-      return this.err(
-        allCps.some((cp) => cp.contract?.status === ContractStatus.SUSPENDED)
-          ? 'Tu contrato se encuentra SUSPENDIDO por mora. Regulariza tu pago para agendar.'
-          : 'Tu contrato se encuentra INACTIVO. Comunícate con atención al cliente.',
+      const isSuspended = allCps.some((cp) => cp.contract?.status === ContractStatus.SUSPENDED);
+      return buildIdentificationErrorResponse(
+        isSuspended ? 'Contrato suspendido' : 'Contrato inactivo',
+        isSuspended
+          ? 'Tu contrato se encuentra SUSPENDIDO por mora. Regulariza tu pago desde "Pagar mi Plan" para poder agendar.'
+          : 'Tu contrato se encuentra INACTIVO. Comunícate con atención al cliente para más información.',
+      );
+    }
+
+    const nonGraceCps = activeCps.filter(
+      (cp) => !isContractInReactivationGrace(cp.contract).inGrace,
+    );
+    if (nonGraceCps.length === 0) {
+      const grace = isContractInReactivationGrace(activeCps[0].contract);
+      return buildIdentificationErrorResponse(
+        'Período de carencia activo',
+        `Tu contrato fue reactivado recientemente (carencia de 7 días). Podrás agendar a partir del ${grace.eligibleDateLabel ?? 'próximo día hábil'}.`,
       );
     }
 
     const periods = await this.periodRepo.find({
       where: {
-        contractPersonId: In(activeCps.map((c) => c.id)),
+        contractPersonId: In(nonGraceCps.map((c) => c.id)),
         status: CoveragePeriodStatus.ACTIVE,
       },
     });
-    const eligibleCps = filterEligibleConsultationAffiliates(activeCps, periods);
-    if (eligibleCps.length === 0)
-      return this.err('No hay afiliados activos con cobertura disponible para agendar.');
+    const eligibleCps = filterEligibleConsultationAffiliates(nonGraceCps, periods);
+    if (eligibleCps.length === 0) {
+      return buildIdentificationErrorResponse(
+        'Cobertura no disponible',
+        'No hay afiliados activos con saldo de cobertura disponible para agendar.',
+      );
+    }
 
-    const [affiliates, doctors] = await Promise.all([
-      Promise.all(
-        eligibleCps.map(async (cp) =>
-          mapAffiliateFlowOption(
-            cp,
-            await this.consultationFairnessService.getFairnessStatus(cp.id),
-          ),
-        ),
-      ),
-      this.doctorRepo.find({
-        where: { isActive: true, isMedicalAuditor: false, canScheduleConsultations: true },
-        select: ['specialty'],
+    if (eligibleCps.length === 1) {
+      const next = await this.eligibilityResolver.buildAffiliateNextScreen(eligibleCps[0]);
+      if (next.status === 'BLOCKED') {
+        return buildIdentificationErrorResponse(next.title, next.message);
+      }
+      return next.response;
+    }
+
+    const affiliates = await Promise.all(
+      eligibleCps.map(async (cp) => {
+        const [fairness, activeAppt] = await Promise.all([
+          this.consultationFairnessService.getFairnessStatus(cp.id),
+          this.eligibilityResolver.findActiveFutureAppointment(cp.id),
+        ]);
+        return mapAffiliateFlowOption(cp, fairness, Boolean(activeAppt));
       }),
-    ]);
+    );
 
     return {
       screen: 'SCREEN_CONSULTATION_BENEFICIARY',
       data: {
         affiliates,
-        specialties: buildSpecialtyFlowOptions(doctors),
+        has_error: false,
+        error_text: '',
         doc_type: cleanType,
         doc_number: cleanDoc,
       },
@@ -108,13 +136,9 @@ export class FetchConsultationAffiliatesHandler implements FlowActionHandler {
     const familyCps = titularIds.length
       ? await this.cpRepo.find({
           where: { contract: { id: In(titularIds) } },
-          relations: { contract: true, person: true, plan: true },
+          relations: { contract: true, person: { plan: true }, plan: true },
         })
       : [];
     return Array.from(new Map([...ownCps, ...familyCps].map((cp) => [cp.id, cp])).values());
-  }
-
-  private err(error_message: string): FlowResponse {
-    return { screen: 'SCREEN_CONSULTATION_IDENTIFICATION', data: { error: true, error_message } };
   }
 }

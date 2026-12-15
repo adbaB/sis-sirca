@@ -71,6 +71,7 @@ export interface AcquireFairnessLockInput {
   readonly serviceRequestIds?: readonly string[];
   readonly overrideFairness?: boolean;
   readonly fairnessOverrideReason?: string;
+  readonly excludeEventualityId?: string;
 }
 
 export interface FairnessLockEvaluationResult extends FairnessBookingEvaluation {

@@ -277,4 +277,41 @@ describe('ConsultationFairnessService', () => {
       },
     );
   });
+
+  it('excludes excludeEventualityId when evaluating reschedule fairness without losing prior 90d tier', async () => {
+    const priorClosed = DateTime.now().setZone(CARACAS_ZONE).minus({ days: 40 }).toJSDate();
+    const priorClosed2 = DateTime.now().setZone(CARACAS_ZONE).minus({ days: 20 }).toJSDate();
+    const futureScheduled = DateTime.now().setZone(CARACAS_ZONE).plus({ days: 4 }).toJSDate();
+
+    mockEvtRepo.find.mockResolvedValue([
+      {
+        id: 'e-past-1',
+        admissionDate: priorClosed,
+        status: EventualityStatus.CLOSED,
+        isMedicalFollowUp: false,
+      },
+      {
+        id: 'e-past-2',
+        admissionDate: priorClosed2,
+        status: EventualityStatus.CLOSED,
+        isMedicalFollowUp: false,
+      },
+      {
+        id: 'evt-current',
+        admissionDate: futureScheduled,
+        status: EventualityStatus.SCHEDULED,
+        isMedicalFollowUp: false,
+      },
+    ]);
+
+    const blockedWithoutExclude = await service.getFairnessStatus('cp-1');
+    expect(blockedWithoutExclude.canBookNow).toBe(false);
+    expect(blockedWithoutExclude.activeFutureCount).toBe(1);
+
+    const allowedForReschedule = await service.getFairnessStatus('cp-1', 'evt-current');
+    expect(allowedForReschedule.canBookNow).toBe(true);
+    expect(allowedForReschedule.activeFutureCount).toBe(0);
+    expect(allowedForReschedule.priorityTier).toBe(PriorityTier.MEDIUM);
+    expect(allowedForReschedule.horizonDays).toBe(14);
+  });
 });

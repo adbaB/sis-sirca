@@ -70,7 +70,7 @@ export function buildGreetingMenuButtons(): InteractiveReplyButton[] {
   return [
     { type: 'reply', reply: { id: 'info_planes', title: 'Ver planes 📋' } },
     { type: 'reply', reply: { id: 'realizar_pago', title: 'Pagar mi Plan 💳' } },
-    { type: 'reply', reply: { id: 'agendar_consulta', title: 'Agendar Consulta 🩺' } },
+    { type: 'reply', reply: { id: 'agendar_consulta', title: 'Citas Médicas 🩺' } },
   ];
 }
 

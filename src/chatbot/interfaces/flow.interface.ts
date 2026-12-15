@@ -1,61 +1,80 @@
 export interface FlowEncryptedRequest {
-  encrypted_aes_key: string;
-  encrypted_flow_data: string;
-  initial_vector: string;
+  readonly encrypted_aes_key: string;
+  readonly encrypted_flow_data: string;
+  readonly initial_vector: string;
 }
 
 export interface FlowDecryptedPayload {
-  action?: string;
-  screen?: string;
-  data?: Record<string, unknown>;
+  readonly action?: string;
+  readonly screen?: string;
+  readonly data?: Record<string, unknown>;
 }
 
 export interface FlowResponse {
-  screen: string;
-  data: Record<string, unknown>;
+  readonly screen: string;
+  readonly data: Record<string, unknown>;
 }
 
 export interface FetchInvoicesData {
-  doc_type: string;
-  doc_number: string;
-  action?: string;
+  readonly doc_type: string;
+  readonly doc_number: string;
+  readonly action?: string;
 }
 
 export interface FetchPaymentData {
-  selected_invoices: string[];
-  payment_method: string;
-  doc_type?: string;
-  doc_number?: string;
-  action?: string;
+  readonly selected_invoices: string[];
+  readonly payment_method: string;
+  readonly doc_type?: string;
+  readonly doc_number?: string;
+  readonly action?: string;
 }
 
 export interface FetchConsultationAffiliatesData {
-  doc_type: string;
-  doc_number: string;
-  action?: string;
+  readonly doc_type: string;
+  readonly doc_number: string;
+  readonly action?: string;
+}
+
+export interface FetchConsultationSpecialtiesData {
+  readonly contract_person_id: string;
+  readonly doc_type?: string;
+  readonly doc_number?: string;
+  readonly action?: string;
 }
 
 export interface FetchConsultationDoctorsData {
-  contract_person_id: string;
-  specialty?: string;
-  doc_type?: string;
-  doc_number?: string;
-  action?: string;
+  readonly contract_person_id: string;
+  readonly person_id?: string;
+  readonly specialty: string;
+  readonly action?: string;
+}
+
+export interface FetchConsultationDatesData {
+  readonly flow_mode?: 'book' | 'reschedule';
+  readonly eventuality_id?: string;
+  readonly contract_person_id: string;
+  readonly person_id: string;
+  readonly doctor_id: string;
+  readonly action?: string;
 }
 
 export interface FetchConsultationSlotsData {
-  contract_person_id: string;
-  person_id: string;
-  doctor_id: string;
-  consultation_date: string;
-  action?: string;
+  readonly flow_mode?: 'book' | 'reschedule';
+  readonly eventuality_id?: string;
+  readonly contract_person_id: string;
+  readonly person_id: string;
+  readonly doctor_id: string;
+  readonly consultation_date: string;
+  readonly action?: string;
 }
 
 export interface ConsultationFlowCompletionData {
-  flow_kind?: string;
-  contract_person_id?: string;
-  person_id?: string;
-  doctor_id?: string;
-  slot_iso?: string;
-  notes?: string;
+  readonly flow_kind?: string;
+  readonly flow_mode?: 'book' | 'reschedule';
+  readonly eventuality_id?: string;
+  readonly contract_person_id?: string;
+  readonly person_id?: string;
+  readonly doctor_id?: string;
+  readonly slot_iso?: string;
+  readonly notes?: string;
 }

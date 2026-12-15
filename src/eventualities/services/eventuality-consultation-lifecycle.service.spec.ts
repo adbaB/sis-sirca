@@ -6,7 +6,9 @@ import {
 } from '../../common/exceptions/domain-exceptions';
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { DoctorScheduleService } from '../../doctors/services/doctor-schedule.service';
+import { BookingChannel, BookingPool, PriorityTier } from '../enums/consultation-fairness.enum';
 import { EventualityStatus, EventualityType } from '../enums/eventuality.enum';
+import { ConsultationFairnessService } from './consultation-fairness.service';
 import { EventualityConsultationLifecycleService } from './eventuality-consultation-lifecycle.service';
 
 interface MockRepo {
@@ -20,6 +22,7 @@ describe('EventualityConsultationLifecycleService', () => {
   let mockDataSource: Partial<DataSource>;
   let mockCoveragePeriodService: Partial<CoveragePeriodService>;
   let mockDoctorScheduleService: Partial<DoctorScheduleService>;
+  let mockFairnessService: Partial<ConsultationFairnessService>;
 
   beforeEach(() => {
     const repoMap = new Map<string, MockRepo>();
@@ -63,10 +66,23 @@ describe('EventualityConsultationLifecycleService', () => {
       }),
     };
 
+    mockFairnessService = {
+      acquireLockAndEvaluate: vi.fn().mockResolvedValue({
+        allowed: true,
+        nextOpeningDate: null,
+        priorityTier: PriorityTier.LOW,
+        bookingPool: BookingPool.GENERAL,
+        overrideApplied: false,
+        bookingChannel: BookingChannel.WHATSAPP,
+        isMedicalFollowUp: false,
+      }),
+    };
+
     service = new EventualityConsultationLifecycleService(
       mockDataSource as DataSource,
       mockCoveragePeriodService as CoveragePeriodService,
       mockDoctorScheduleService as DoctorScheduleService,
+      mockFairnessService as ConsultationFairnessService,
     );
   });
 
@@ -171,5 +187,88 @@ describe('EventualityConsultationLifecycleService', () => {
     await expect(
       service.rescheduleConsultation('evt-closed', { scheduledAt: '2026-11-20T09:00:00-04:00' }),
     ).rejects.toThrow(InvalidDomainOperationException);
+  });
+
+  it('enforces 24h window, anti-IDOR, and fairness when rescheduling via WhatsApp options', async () => {
+    const in10Hours = new Date(Date.now() + 10 * 60 * 60 * 1000);
+    getMockRepo('Eventuality').findOne.mockResolvedValue({
+      id: 'evt-wa-1',
+      type: EventualityType.CONSULTATION,
+      status: EventualityStatus.SCHEDULED,
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+      admissionDate: in10Hours,
+      person: { id: 'p-1', name: 'Ana' },
+    });
+
+    await expect(
+      service.rescheduleConsultation(
+        'evt-wa-1',
+        { scheduledAt: '2026-12-20T09:00:00-04:00' },
+        undefined,
+        {
+          bookingChannel: BookingChannel.WHATSAPP,
+          minHoursBefore: 24,
+          enforceFairness: true,
+          expectedContractPersonId: 'cp-other',
+        },
+      ),
+    ).rejects.toThrow('no corresponde al afiliado');
+
+    await expect(
+      service.rescheduleConsultation(
+        'evt-wa-1',
+        { scheduledAt: '2026-12-20T09:00:00-04:00' },
+        undefined,
+        {
+          bookingChannel: BookingChannel.WHATSAPP,
+          minHoursBefore: 24,
+          enforceFairness: true,
+          expectedContractPersonId: 'cp-1',
+        },
+      ),
+    ).rejects.toThrow('24 horas');
+
+    const in48Hours = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    getMockRepo('Eventuality').findOne.mockResolvedValue({
+      id: 'evt-wa-1',
+      type: EventualityType.CONSULTATION,
+      status: EventualityStatus.SCHEDULED,
+      contractPersonId: 'cp-1',
+      doctorId: 'doc-1',
+      admissionDate: in48Hours,
+      person: { id: 'p-1', name: 'Ana' },
+    });
+    getMockRepo('Doctor').findOne.mockResolvedValue({
+      id: 'doc-1',
+      firstName: 'Luis',
+      lastName: 'Pérez',
+      specialty: 'Medicina General',
+      isActive: true,
+      isMedicalAuditor: false,
+      canScheduleConsultations: true,
+    });
+
+    const updated = await service.rescheduleConsultation(
+      'evt-wa-1',
+      { scheduledAt: '2026-12-20T09:00:00-04:00' },
+      undefined,
+      {
+        bookingChannel: BookingChannel.WHATSAPP,
+        minHoursBefore: 24,
+        enforceFairness: true,
+        expectedContractPersonId: 'cp-1',
+      },
+    );
+
+    expect(mockFairnessService.acquireLockAndEvaluate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        contractPersonId: 'cp-1',
+        excludeEventualityId: 'evt-wa-1',
+        bookingChannel: BookingChannel.WHATSAPP,
+      }),
+    );
+    expect(updated.doctor?.firstName).toBe('Luis');
   });
 });

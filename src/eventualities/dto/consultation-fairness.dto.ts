@@ -48,6 +48,11 @@ export class GetConsultationAvailabilityDto {
   )
   @IsBoolean()
   readonly isMedicalFollowUp?: boolean;
+
+  /** ID de eventualidad excluida (usado al reagendar una cita activa) */
+  @IsOptional()
+  @IsUUID('4', { message: 'El ID de la cita a excluir debe ser un UUID válido.' })
+  readonly excludeEventualityId?: string;
 }
 
 /**

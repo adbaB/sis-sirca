@@ -83,13 +83,16 @@ export class ConsultationFairnessService {
     };
   }
 
-  async getFairnessStatus(contractPersonId: string): Promise<ConsultationFairnessStatusResponse> {
+  async getFairnessStatus(
+    contractPersonId: string,
+    excludeEventualityId?: string,
+  ): Promise<ConsultationFairnessStatusResponse> {
     const em = this.dataSource.manager;
     const cp = await em.getRepository(ContractPerson).findOne({ where: { id: contractPersonId } });
     if (!cp) throw new EntityNotFoundException('Afiliación contractual', contractPersonId);
     const [config, history] = await Promise.all([
       this.loadFairnessConfig(),
-      this.fetchAffiliateHistory(em, contractPersonId),
+      this.fetchAffiliateHistory(em, contractPersonId, excludeEventualityId),
     ]);
     return buildFairnessStatusResponse(contractPersonId, history, config, new Date());
   }
@@ -106,11 +109,12 @@ export class ConsultationFairnessService {
     const now = new Date();
     const [config, history, summary] = await Promise.all([
       this.loadFairnessConfig(),
-      this.fetchAffiliateHistory(em, query.contractPersonId),
+      this.fetchAffiliateHistory(em, query.contractPersonId, query.excludeEventualityId),
       this.doctorScheduleService.getDoctorAvailability(
         query.doctorId,
         query.startDate,
         query.endDate,
+        query.excludeEventualityId,
       ),
     ]);
     const fairnessStatus = buildFairnessStatusResponse(
@@ -164,7 +168,7 @@ export class ConsultationFairnessService {
     );
     const [config, history] = await Promise.all([
       this.loadFairnessConfig(),
-      this.fetchAffiliateHistory(em, input.contractPersonId),
+      this.fetchAffiliateHistory(em, input.contractPersonId, input.excludeEventualityId),
     ]);
     const slotInReservedBlock = isSlotInDoctorReservedBlock(
       input.doctor,
@@ -203,16 +207,19 @@ export class ConsultationFairnessService {
   private async fetchAffiliateHistory(
     em: EntityManager,
     contractPersonId: string,
+    excludeEventualityId?: string,
   ): Promise<AffiliateConsultationRecord[]> {
     const rows = await em.getRepository(Eventuality).find({
       where: { contractPersonId, type: EventualityType.CONSULTATION },
       select: ['id', 'admissionDate', 'status', 'isMedicalFollowUp'],
     });
-    return rows.map((r) => ({
-      admissionDate: r.admissionDate ?? null,
-      status: r.status,
-      isMedicalFollowUp: r.isMedicalFollowUp ?? false,
-    }));
+    return rows
+      .filter((r) => !excludeEventualityId || r.id !== excludeEventualityId)
+      .map((r) => ({
+        admissionDate: r.admissionDate ?? null,
+        status: r.status,
+        isMedicalFollowUp: r.isMedicalFollowUp ?? false,
+      }));
   }
 
   private async hasOverridePermission(em: EntityManager): Promise<boolean> {

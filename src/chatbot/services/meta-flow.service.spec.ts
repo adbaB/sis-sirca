@@ -43,6 +43,19 @@ describe('MetaFlowService', () => {
     });
   });
 
+  it('responde INIT para flujo de pagos y consultas con campos v7.3', async () => {
+    expect(await service.actionRouter({ action: 'INIT' })).toEqual({
+      screen: 'SCREEN_IDENTIFICATION',
+      data: {},
+    });
+    expect(
+      await service.actionRouter({ action: 'INIT', screen: 'SCREEN_CONSULTATION_IDENTIFICATION' }),
+    ).toEqual({
+      screen: 'SCREEN_CONSULTATION_IDENTIFICATION',
+      data: { has_error: false, error_title: '', error_text: '' },
+    });
+  });
+
   it('valida campos requeridos en acciones de consulta antes de delegar a handlers', async () => {
     const missingDoc = await service.actionRouter({
       action: 'DATA_EXCHANGE',
@@ -50,22 +63,22 @@ describe('MetaFlowService', () => {
       data: { action: 'fetch_consultation_affiliates', doc_type: 'V' },
     });
     expect(missingDoc.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
-    expect(missingDoc.data.error).toBe(true);
+    expect(missingDoc.data.has_error).toBe(true);
 
     const missingSlotFields = await service.actionRouter({
       action: 'DATA_EXCHANGE',
-      screen: 'SCREEN_CONSULTATION_DOCTOR_DATE',
+      screen: 'SCREEN_CONSULTATION_DATE',
       data: { action: 'fetch_consultation_slots', doctor_id: 'doc-1' },
     });
-    expect(missingSlotFields.screen).toBe('SCREEN_CONSULTATION_DOCTOR_DATE');
-    expect(missingSlotFields.data.error).toBe(true);
+    expect(missingSlotFields.screen).toBe('SCREEN_CONSULTATION_IDENTIFICATION');
+    expect(missingSlotFields.data.has_error).toBe(true);
     expect(consultationHandler.handle).not.toHaveBeenCalled();
   });
 
   it('delega acciones válidas al handler correspondiente en FLOW_HANDLERS', async () => {
     const res = await service.actionRouter({
       action: 'DATA_EXCHANGE',
-      screen: 'SCREEN_CONSULTATION_DOCTOR_DATE',
+      screen: 'SCREEN_CONSULTATION_DATE',
       data: {
         action: 'fetch_consultation_slots',
         contract_person_id: 'cp-1',

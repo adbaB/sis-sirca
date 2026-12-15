@@ -3,12 +3,24 @@
   "data_api_version": "3.0",
   "routing_model": {
     "SCREEN_CONSULTATION_IDENTIFICATION": [
-      "SCREEN_CONSULTATION_BENEFICIARY"
+      "SCREEN_CONSULTATION_BENEFICIARY",
+      "SCREEN_CONSULTATION_MANAGE_EXISTING",
+      "SCREEN_CONSULTATION_SPECIALTY"
     ],
     "SCREEN_CONSULTATION_BENEFICIARY": [
-      "SCREEN_CONSULTATION_DOCTOR_DATE"
+      "SCREEN_CONSULTATION_MANAGE_EXISTING",
+      "SCREEN_CONSULTATION_SPECIALTY"
     ],
-    "SCREEN_CONSULTATION_DOCTOR_DATE": [
+    "SCREEN_CONSULTATION_MANAGE_EXISTING": [
+      "SCREEN_CONSULTATION_DATE"
+    ],
+    "SCREEN_CONSULTATION_SPECIALTY": [
+      "SCREEN_CONSULTATION_DOCTOR"
+    ],
+    "SCREEN_CONSULTATION_DOCTOR": [
+      "SCREEN_CONSULTATION_DATE"
+    ],
+    "SCREEN_CONSULTATION_DATE": [
       "SCREEN_CONSULTATION_SLOT_CONFIRM"
     ]
   },
@@ -16,23 +28,41 @@
     {
       "id": "SCREEN_CONSULTATION_IDENTIFICATION",
       "title": "Paso 1: Identificación",
-      "data": {},
+      "data": {
+        "has_error": { "type": "boolean", "__example__": false },
+        "error_title": { "type": "string", "__example__": "Contrato no disponible" },
+        "error_text": { "type": "string", "__example__": "Tu contrato se encuentra suspendido por mora." }
+      },
       "terminal": false,
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
           {
+            "type": "TextHeading",
+            "text": "Citas Médicas SIRCA 🩺"
+          },
+          {
+            "type": "TextBody",
+            "text": "Ingresa tu cédula para agendar una nueva consulta o reagendar una cita activa."
+          },
+          {
+            "type": "If",
+            "condition": "${data.has_error}",
+            "then": [
+              {
+                "type": "TextSubheading",
+                "text": "${data.error_title}"
+              },
+              {
+                "type": "TextBody",
+                "text": "${data.error_text}"
+              }
+            ]
+          },
+          {
             "type": "Form",
             "name": "consultation_identification_form",
             "children": [
-              {
-                "type": "TextHeading",
-                "text": "Agenda tu Consulta Médica 🩺"
-              },
-              {
-                "type": "TextSubheading",
-                "text": "Indícanos el documento de identidad del titular o afiliado para verificar disponibilidad."
-              },
               {
                 "type": "Dropdown",
                 "label": "Tipo de Documento",
@@ -53,7 +83,7 @@
               },
               {
                 "type": "Footer",
-                "label": "Buscar afiliados",
+                "label": "Continuar",
                 "on-click-action": {
                   "name": "data_exchange",
                   "payload": {
@@ -85,25 +115,13 @@
           "__example__": [
             {
               "id": "cp-1",
-              "title": "María Pérez (TITULAR)",
-              "description": "Plan Integral • Prioridad Baja"
+              "title": "María Pérez",
+              "description": "Titular • Plan Integral • Disponible"
             }
           ]
         },
-        "specialties": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": { "type": "string" },
-              "title": { "type": "string" }
-            }
-          },
-          "__example__": [
-            { "id": "ALL", "title": "Todas las especialidades" },
-            { "id": "Medicina General", "title": "Medicina General" }
-          ]
-        },
+        "has_error": { "type": "boolean", "__example__": false },
+        "error_text": { "type": "string", "__example__": "El afiliado alcanzó el límite mensual." },
         "doc_type": { "type": "string", "__example__": "V" },
         "doc_number": { "type": "string", "__example__": "12345678" }
       },
@@ -112,6 +130,16 @@
         "type": "SingleColumnLayout",
         "children": [
           {
+            "type": "If",
+            "condition": "${data.has_error}",
+            "then": [
+              {
+                "type": "TextBody",
+                "text": "${data.error_text}"
+              }
+            ]
+          },
+          {
             "type": "Form",
             "name": "consultation_beneficiary_form",
             "children": [
@@ -119,15 +147,8 @@
                 "type": "RadioButtonsGroup",
                 "name": "contract_person_id",
                 "required": true,
-                "label": "¿Para quién es la consulta?",
+                "label": "¿Para quién es la cita?",
                 "data-source": "${data.affiliates}"
-              },
-              {
-                "type": "Dropdown",
-                "name": "specialty",
-                "required": false,
-                "label": "Especialidad médica (opcional)",
-                "data-source": "${data.specialties}"
               },
               {
                 "type": "Footer",
@@ -135,9 +156,8 @@
                 "on-click-action": {
                   "name": "data_exchange",
                   "payload": {
-                    "action": "fetch_consultation_doctors",
+                    "action": "fetch_consultation_specialties",
                     "contract_person_id": "${form.contract_person_id}",
-                    "specialty": "${form.specialty}",
                     "doc_type": "${data.doc_type}",
                     "doc_number": "${data.doc_number}"
                   }
@@ -149,8 +169,136 @@
       }
     },
     {
-      "id": "SCREEN_CONSULTATION_DOCTOR_DATE",
-      "title": "Paso 3: Médico y Fecha",
+      "id": "SCREEN_CONSULTATION_MANAGE_EXISTING",
+      "title": "Tu Cita Activa",
+      "data": {
+        "appointment_summary": {
+          "type": "string",
+          "__example__": "Cita #2026000900 con Dr(a). Ana Suárez (Pediatría) el 20/12/2026 09:00 AM."
+        },
+        "status_notice": {
+          "type": "string",
+          "__example__": "Puedes reagendar manteniendo el mismo médico hasta 24 horas antes de la cita."
+        },
+        "can_reschedule": { "type": "boolean", "__example__": true },
+        "eventuality_id": { "type": "string", "__example__": "evt-1" },
+        "contract_person_id": { "type": "string", "__example__": "cp-1" },
+        "person_id": { "type": "string", "__example__": "per-1" },
+        "doctor_id": { "type": "string", "__example__": "doc-1" }
+      },
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "Tu Cita Programada 📅"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.appointment_summary}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.status_notice}"
+          },
+          {
+            "type": "Footer",
+            "label": "Reagendar esta cita",
+            "enabled": "${data.can_reschedule}",
+            "on-click-action": {
+              "name": "data_exchange",
+              "payload": {
+                "action": "fetch_consultation_dates",
+                "flow_mode": "reschedule",
+                "eventuality_id": "${data.eventuality_id}",
+                "contract_person_id": "${data.contract_person_id}",
+                "person_id": "${data.person_id}",
+                "doctor_id": "${data.doctor_id}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_SPECIALTY",
+      "title": "Especialidad",
+      "data": {
+        "specialties": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "Medicina General", "title": "Medicina General" }
+          ]
+        },
+        "affiliate_summary": { "type": "string", "__example__": "María Pérez • Plan Integral" },
+        "fairness_summary": { "type": "string", "__example__": "Horizonte disponible: hasta 30 días." },
+        "has_error": { "type": "boolean", "__example__": false },
+        "error_text": { "type": "string", "__example__": "No hay médicos disponibles para esa especialidad." },
+        "contract_person_id": { "type": "string", "__example__": "cp-1" },
+        "person_id": { "type": "string", "__example__": "per-1" }
+      },
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextSubheading",
+            "text": "${data.affiliate_summary}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.fairness_summary}"
+          },
+          {
+            "type": "If",
+            "condition": "${data.has_error}",
+            "then": [
+              {
+                "type": "TextBody",
+                "text": "${data.error_text}"
+              }
+            ]
+          },
+          {
+            "type": "Form",
+            "name": "consultation_specialty_form",
+            "children": [
+              {
+                "type": "Dropdown",
+                "name": "specialty",
+                "required": true,
+                "label": "Especialidad médica",
+                "data-source": "${data.specialties}"
+              },
+              {
+                "type": "Footer",
+                "label": "Ver médicos",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "action": "fetch_consultation_doctors",
+                    "contract_person_id": "${data.contract_person_id}",
+                    "person_id": "${data.person_id}",
+                    "specialty": "${form.specialty}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_DOCTOR",
+      "title": "Médico Tratante",
       "data": {
         "doctors": {
           "type": "array",
@@ -170,23 +318,38 @@
             }
           ]
         },
+        "specialty_label": { "type": "string", "__example__": "Especialidad: Medicina Interna" },
+        "fairness_summary": { "type": "string", "__example__": "Horizonte disponible: hasta 30 días." },
+        "has_error": { "type": "boolean", "__example__": false },
+        "error_text": { "type": "string", "__example__": "Selecciona un médico disponible." },
         "contract_person_id": { "type": "string", "__example__": "cp-1" },
-        "person_id": { "type": "string", "__example__": "per-1" },
-        "min_booking_date": { "type": "string", "__example__": "2026-11-29" },
-        "max_booking_date": { "type": "string", "__example__": "2026-12-29" },
-        "fairness_summary": { "type": "string", "__example__": "Horizonte permitido: hasta 30 días." }
+        "person_id": { "type": "string", "__example__": "per-1" }
       },
       "terminal": false,
       "layout": {
         "type": "SingleColumnLayout",
         "children": [
           {
-            "type": "TextBody",
+            "type": "TextSubheading",
+            "text": "${data.specialty_label}"
+          },
+          {
+            "type": "TextCaption",
             "text": "${data.fairness_summary}"
           },
           {
+            "type": "If",
+            "condition": "${data.has_error}",
+            "then": [
+              {
+                "type": "TextBody",
+                "text": "${data.error_text}"
+              }
+            ]
+          },
+          {
             "type": "Form",
-            "name": "consultation_doctor_date_form",
+            "name": "consultation_doctor_form",
             "children": [
               {
                 "type": "RadioButtonsGroup",
@@ -196,23 +359,103 @@
                 "data-source": "${data.doctors}"
               },
               {
-                "type": "DatePicker",
+                "type": "Footer",
+                "label": "Ver fechas disponibles",
+                "on-click-action": {
+                  "name": "data_exchange",
+                  "payload": {
+                    "action": "fetch_consultation_dates",
+                    "flow_mode": "book",
+                    "eventuality_id": "",
+                    "contract_person_id": "${data.contract_person_id}",
+                    "person_id": "${data.person_id}",
+                    "doctor_id": "${form.doctor_id}"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "SCREEN_CONSULTATION_DATE",
+      "title": "Fecha de Cita",
+      "data": {
+        "doctor_name": { "type": "string", "__example__": "Dr(a). Carlos López — Medicina Interna" },
+        "fairness_summary": { "type": "string", "__example__": "Horizonte permitido: hasta 2026-12-29." },
+        "availability_notice": { "type": "string", "__example__": "Selecciona una fecha habilitada en el calendario." },
+        "has_available_dates": { "type": "boolean", "__example__": true },
+        "has_error": { "type": "boolean", "__example__": false },
+        "error_text": { "type": "string", "__example__": "Esa fecha ya no tiene cupos." },
+        "min_booking_date": { "type": "string", "__example__": "2026-12-14" },
+        "max_booking_date": { "type": "string", "__example__": "2027-01-13" },
+        "unavailable_dates": {
+          "type": "array",
+          "items": { "type": "string" },
+          "__example__": ["2026-12-19", "2026-12-20"]
+        },
+        "flow_mode": { "type": "string", "__example__": "book" },
+        "eventuality_id": { "type": "string", "__example__": "" },
+        "contract_person_id": { "type": "string", "__example__": "cp-1" },
+        "person_id": { "type": "string", "__example__": "per-1" },
+        "doctor_id": { "type": "string", "__example__": "doc-1" }
+      },
+      "terminal": false,
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextHeading",
+            "text": "${data.doctor_name}"
+          },
+          {
+            "type": "TextBody",
+            "text": "${data.availability_notice}"
+          },
+          {
+            "type": "TextCaption",
+            "text": "${data.fairness_summary}"
+          },
+          {
+            "type": "If",
+            "condition": "${data.has_error}",
+            "then": [
+              {
+                "type": "TextBody",
+                "text": "${data.error_text}"
+              }
+            ]
+          },
+          {
+            "type": "Form",
+            "name": "consultation_date_form",
+            "children": [
+              {
+                "type": "CalendarPicker",
                 "name": "consultation_date",
-                "required": true,
                 "label": "Fecha de consulta",
+                "helper-text": "Solo los días habilitados tienen cupos disponibles.",
+                "required": true,
+                "mode": "single",
+                "visible": "${data.has_available_dates}",
                 "min-date": "${data.min_booking_date}",
-                "max-date": "${data.max_booking_date}"
+                "max-date": "${data.max_booking_date}",
+                "unavailable-dates": "${data.unavailable_dates}"
               },
               {
                 "type": "Footer",
                 "label": "Ver horarios",
+                "enabled": "${data.has_available_dates}",
                 "on-click-action": {
                   "name": "data_exchange",
                   "payload": {
                     "action": "fetch_consultation_slots",
+                    "flow_mode": "${data.flow_mode}",
+                    "eventuality_id": "${data.eventuality_id}",
                     "contract_person_id": "${data.contract_person_id}",
                     "person_id": "${data.person_id}",
-                    "doctor_id": "${form.doctor_id}",
+                    "doctor_id": "${data.doctor_id}",
                     "consultation_date": "${form.consultation_date}"
                   }
                 }
@@ -224,7 +467,7 @@
     },
     {
       "id": "SCREEN_CONSULTATION_SLOT_CONFIRM",
-      "title": "Paso 4: Confirmación",
+      "title": "Confirmación",
       "data": {
         "slots": {
           "type": "array",
@@ -238,20 +481,21 @@
           },
           "__example__": [
             {
-              "id": "2026-12-01T09:00:00-04:00",
+              "id": "2026-12-16T09:00:00-04:00",
               "title": "09:00 - 09:30",
               "description": "Cupo General"
             }
           ]
         },
-        "has_slots": { "type": "boolean", "__example__": true },
-        "availability_message": { "type": "string", "__example__": "Selecciona la hora de tu consulta." },
-        "next_opening_date": { "type": "string", "__example__": "2026-12-03" },
+        "doctor_name": { "type": "string", "__example__": "Dr(a). Carlos López — Medicina Interna" },
+        "consultation_date_label": { "type": "string", "__example__": "Fecha: 2026-12-16" },
+        "action_title": { "type": "string", "__example__": "Confirma tu Consulta" },
+        "submit_label": { "type": "string", "__example__": "Confirmar cita" },
+        "flow_mode": { "type": "string", "__example__": "book" },
+        "eventuality_id": { "type": "string", "__example__": "" },
         "contract_person_id": { "type": "string", "__example__": "cp-1" },
         "person_id": { "type": "string", "__example__": "per-1" },
-        "doctor_id": { "type": "string", "__example__": "doc-1" },
-        "doctor_name": { "type": "string", "__example__": "Dr(a). Carlos López — Medicina Interna" },
-        "consultation_date": { "type": "string", "__example__": "2026-12-01" }
+        "doctor_id": { "type": "string", "__example__": "doc-1" }
       },
       "terminal": true,
       "layout": {
@@ -259,11 +503,15 @@
         "children": [
           {
             "type": "TextHeading",
+            "text": "${data.action_title}"
+          },
+          {
+            "type": "TextSubheading",
             "text": "${data.doctor_name}"
           },
           {
             "type": "TextBody",
-            "text": "${data.availability_message}"
+            "text": "${data.consultation_date_label}"
           },
           {
             "type": "Form",
@@ -273,7 +521,6 @@
                 "type": "RadioButtonsGroup",
                 "name": "slot_iso",
                 "required": true,
-                "visible": "${data.has_slots}",
                 "label": "Horario disponible",
                 "data-source": "${data.slots}"
               },
@@ -281,17 +528,17 @@
                 "type": "TextArea",
                 "name": "notes",
                 "required": false,
-                "visible": "${data.has_slots}",
                 "label": "Motivo de consulta / Notas (opcional)"
               },
               {
                 "type": "Footer",
-                "label": "Confirmar cita",
-                "enabled": "${data.has_slots}",
+                "label": "${data.submit_label}",
                 "on-click-action": {
                   "name": "complete",
                   "payload": {
                     "flow_kind": "consultation",
+                    "flow_mode": "${data.flow_mode}",
+                    "eventuality_id": "${data.eventuality_id}",
                     "contract_person_id": "${data.contract_person_id}",
                     "person_id": "${data.person_id}",
                     "doctor_id": "${data.doctor_id}",

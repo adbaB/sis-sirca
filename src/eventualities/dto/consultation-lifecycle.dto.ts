@@ -1,8 +1,16 @@
 import { Transform } from 'class-transformer';
 import { IsDateString, IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import type { BookingChannel } from '../enums/consultation-fairness.enum';
 
 const trimValue = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() : value;
+
+export interface RescheduleConsultationOptions {
+  readonly bookingChannel?: BookingChannel;
+  readonly minHoursBefore?: number;
+  readonly enforceFairness?: boolean;
+  readonly expectedContractPersonId?: string;
+}
 
 export class RescheduleConsultationDto {
   @IsNotEmpty({ message: 'La nueva fecha y hora de la cita son obligatorias.' })

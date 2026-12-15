@@ -3,6 +3,8 @@ import { ConfigType } from '@nestjs/config';
 import { DomainException } from '../../common/exceptions/domain-exception.base';
 import config from '../../config/configurations';
 import { BookingChannel } from '../../eventualities/enums/consultation-fairness.enum';
+import { DEFAULT_WHATSAPP_RESCHEDULE_MIN_HOURS } from '../../eventualities/helpers/consultation-reschedule.helper';
+import { EventualityConsultationLifecycleService } from '../../eventualities/services/eventuality-consultation-lifecycle.service';
 import { EventualityConsultationService } from '../../eventualities/services/eventuality-consultation.service';
 import { Steps } from '../enums/steps.enum';
 import { formatCaracasAppointmentDateTime } from '../helpers/consultation-flow.helper';
@@ -20,6 +22,8 @@ export class ChatbotConsultationService {
     private readonly stateService: ChatbotStateService,
     @Inject(forwardRef(() => EventualityConsultationService))
     private readonly eventualityConsultationService: EventualityConsultationService,
+    @Inject(forwardRef(() => EventualityConsultationLifecycleService))
+    private readonly lifecycleService: EventualityConsultationLifecycleService,
   ) {}
 
   async initConsultationFlow(phone: string): Promise<void> {
@@ -27,13 +31,14 @@ export class ChatbotConsultationService {
     const messageId = flowId
       ? await this.metaWhatsappService.sendFlowMessage(
           phone,
-          '¡Con gusto! Completa este formulario para elegir el afiliado, médico y horario de tu consulta. 🩺',
+          '¡Con gusto! Completa este formulario para agendar una nueva cita médica o reagendar una cita activa. 🩺',
           {
             flowId,
-            headerText: 'Agendar Consulta Médica',
-            ctaText: 'Agendar consulta',
+            headerText: 'Citas Médicas SIRCA',
+            ctaText: 'Gestionar cita',
             flowAction: 'navigate',
             screen: 'SCREEN_CONSULTATION_IDENTIFICATION',
+            data: { has_error: false, error_title: '', error_text: '' },
           },
         )
       : null;
@@ -58,12 +63,14 @@ export class ChatbotConsultationService {
     phone: string,
     flowData: ConsultationFlowCompletionData,
   ): Promise<void> {
+    const isReschedule = flowData.flow_mode === 'reschedule';
     const contractPersonId = flowData.contract_person_id?.trim();
     const personId = flowData.person_id?.trim();
     const doctorId = flowData.doctor_id?.trim();
     const slotIso = flowData.slot_iso?.trim();
+    const eventualityId = flowData.eventuality_id?.trim();
 
-    if (!contractPersonId || !personId || !doctorId || !slotIso) {
+    if (!contractPersonId || !slotIso || (isReschedule ? !eventualityId : !personId || !doctorId)) {
       await this.stateService.clearState(phone);
       await this.metaWhatsappService.sendMessage(
         phone,
@@ -72,11 +79,21 @@ export class ChatbotConsultationService {
       return;
     }
 
+    if (isReschedule && eventualityId) {
+      return this.completeReschedule(phone, {
+        eventualityId,
+        contractPersonId,
+        doctorId,
+        slotIso,
+        notes: flowData.notes?.trim() || undefined,
+      });
+    }
+
     try {
       const scheduled = await this.eventualityConsultationService.scheduleConsultation({
         contractPersonId,
-        personId,
-        doctorId,
+        personId: personId!,
+        doctorId: doctorId!,
         scheduledAt: slotIso,
         notes: flowData.notes?.trim() || undefined,
         bookingChannel: BookingChannel.WHATSAPP,
@@ -100,13 +117,68 @@ export class ChatbotConsultationService {
           `• Médico: ${doctorFullName}\n` +
           `• Fecha y Hora: *${formattedDate}*\n` +
           `• Lugar: ${scheduled.clinicName || 'Consultorio SIRCA'}\n\n` +
-          `Te esperamos puntual. Si necesitas algo más, escribe *"Hola"*.`,
+          `Te esperamos puntual. Si necesitas reagendar, escríbenos *"Hola"* → *"Citas Médicas"* al menos 24 horas antes de tu cita.`,
       );
     } catch (error) {
       await this.stateService.clearState(phone);
       const message = this.formatScheduleErrorMessage(error);
       this.logger.warn(
         `No se pudo agendar consulta vía WhatsApp contractPersonId=${contractPersonId} doctorId=${doctorId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      await this.metaWhatsappService.sendMessage(phone, message);
+    }
+  }
+
+  private async completeReschedule(
+    phone: string,
+    params: {
+      readonly eventualityId: string;
+      readonly contractPersonId: string;
+      readonly doctorId?: string;
+      readonly slotIso: string;
+      readonly notes?: string;
+    },
+  ): Promise<void> {
+    try {
+      const updated = await this.lifecycleService.rescheduleConsultation(
+        params.eventualityId,
+        { scheduledAt: params.slotIso, notes: params.notes },
+        undefined,
+        {
+          bookingChannel: BookingChannel.WHATSAPP,
+          minHoursBefore: DEFAULT_WHATSAPP_RESCHEDULE_MIN_HOURS,
+          enforceFairness: true,
+          expectedContractPersonId: params.contractPersonId,
+        },
+      );
+
+      await this.stateService.clearState(phone);
+      const formattedDate = formatCaracasAppointmentDateTime(
+        updated.admissionDate ?? params.slotIso,
+      );
+      const doctorFullName = updated.doctor
+        ? `Dr(a). ${updated.doctor.firstName} ${updated.doctor.lastName} (${updated.doctor.specialty})`
+        : 'Médico asignado';
+
+      this.logger.log(
+        `Consulta reagendada vía WhatsApp eventualityId=${updated.id} contractPersonId=${params.contractPersonId} doctorId=${updated.doctorId ?? params.doctorId ?? 'N/A'}`,
+      );
+
+      await this.metaWhatsappService.sendMessage(
+        phone,
+        `✅ *CITA MÉDICA REAGENDADA*\n\n` +
+          `• Nro. de Cita: *${updated.claimNumber}*\n` +
+          `• Paciente: ${updated.person?.name || 'Afiliado'}\n` +
+          `• Médico: ${doctorFullName}\n` +
+          `• Nueva Fecha y Hora: *${formattedDate}*\n` +
+          `• Lugar: ${updated.clinicName || 'Consultorio SIRCA'}\n\n` +
+          `Recuerda que cualquier cambio posterior debe realizarse con al menos 24 horas de antelación. Si necesitas algo más, escribe *"Hola"*.`,
+      );
+    } catch (error) {
+      await this.stateService.clearState(phone);
+      const message = this.formatScheduleErrorMessage(error);
+      this.logger.warn(
+        `No se pudo reagendar consulta vía WhatsApp eventualityId=${params.eventualityId} contractPersonId=${params.contractPersonId}: ${error instanceof Error ? error.message : String(error)}`,
       );
       await this.metaWhatsappService.sendMessage(phone, message);
     }

@@ -65,6 +65,7 @@ export class DoctorScheduleService {
     doctorId: string,
     startDate?: string,
     endDate?: string,
+    excludeEventualityId?: string,
   ): Promise<DoctorAvailabilitySummary> {
     const doctor = await this.doctorRepo.findOne({ where: { id: doctorId } });
     if (!doctor) {
@@ -80,6 +81,9 @@ export class DoctorScheduleService {
       resolvedStart,
       resolvedEnd,
     );
+    const filteredAppointments = excludeEventualityId
+      ? appointments.filter((appt) => appt.id !== excludeEventualityId)
+      : appointments;
 
     return buildDoctorAvailability({
       config: {
@@ -91,7 +95,7 @@ export class DoctorScheduleService {
       },
       startDate: resolvedStart,
       endDate: resolvedEnd,
-      appointments,
+      appointments: filteredAppointments,
     });
   }
 

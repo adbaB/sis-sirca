@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Repository } from 'typeorm';
 import { Doctor } from '../../../doctors/entities/doctor.entity';
-import { BookingPool } from '../../../eventualities/enums/consultation-fairness.enum';
+import { BookingPool, PriorityTier } from '../../../eventualities/enums/consultation-fairness.enum';
 import { ConsultationFairnessService } from '../../../eventualities/services/consultation-fairness.service';
 import { FetchConsultationSlotsHandler } from './fetchConsultationSlots.handler';
 
@@ -10,6 +10,12 @@ describe('FetchConsultationSlotsHandler', () => {
     const doctorRepo = { findOne: vi.fn() } as unknown as Repository<Doctor>;
     const fairnessService = {
       getEligibleAvailability: vi.fn(),
+      getFairnessStatus: vi.fn().mockResolvedValue({
+        priorityTier: PriorityTier.LOW,
+        horizonDays: 30,
+        maxBookingDate: '2099-12-30',
+        canBookNow: true,
+      }),
     } as unknown as ConsultationFairnessService;
 
     return {
@@ -67,6 +73,7 @@ describe('FetchConsultationSlotsHandler', () => {
     });
 
     const res = await handler.handle({
+      flow_mode: 'book',
       contract_person_id: 'cp-1',
       person_id: 'p-1',
       doctor_id: 'doc-1',
@@ -74,7 +81,7 @@ describe('FetchConsultationSlotsHandler', () => {
     });
 
     expect(res.screen).toBe('SCREEN_CONSULTATION_SLOT_CONFIRM');
-    expect(res.data.has_slots).toBe(true);
+    expect(res.data.submit_label).toBe('Confirmar cita');
     expect(res.data.slots).toEqual([
       {
         id: '2026-12-02T08:00:00-04:00',
@@ -84,7 +91,7 @@ describe('FetchConsultationSlotsHandler', () => {
     ]);
   });
 
-  it('informa next_opening_date cuando no hay cupos elegibles ese día', async () => {
+  it('regresa a SCREEN_CONSULTATION_DATE con error si ya no quedan cupos elegibles ese día', async () => {
     const { handler, doctorRepo, fairnessService } = createHandler();
     vi.mocked(doctorRepo.findOne).mockResolvedValue({
       id: 'doc-1',
@@ -115,15 +122,16 @@ describe('FetchConsultationSlotsHandler', () => {
     });
 
     const res = await handler.handle({
+      flow_mode: 'reschedule',
+      eventuality_id: 'evt-1',
       contract_person_id: 'cp-1',
       person_id: 'p-1',
       doctor_id: 'doc-1',
       consultation_date: '2026-12-02',
     });
 
-    expect(res.screen).toBe('SCREEN_CONSULTATION_SLOT_CONFIRM');
-    expect(res.data.has_slots).toBe(false);
-    expect(res.data.next_opening_date).toBe('2026-12-05');
-    expect(String(res.data.availability_message)).toContain('2026-12-05');
+    expect(res.screen).toBe('SCREEN_CONSULTATION_DATE');
+    expect(res.data.has_error).toBe(true);
+    expect(String(res.data.error_text)).toContain('2026-12-02');
   });
 });
