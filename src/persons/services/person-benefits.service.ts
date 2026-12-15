@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import {
   EntityNotFoundException,
   InvalidDomainOperationException,
@@ -17,6 +17,7 @@ import {
 } from '../dto/person-benefits-response.dto';
 import { QueryPersonBenefitsDto } from '../dto/query-person-benefits.dto';
 import { Person } from '../entities/person.entity';
+import { resolveUsageByService } from '../helpers/person-benefits-usage.helper';
 import { filterPersonBenefitItems } from '../helpers/person-benefits-filter.helper';
 
 @Injectable()
@@ -30,6 +31,7 @@ export class PersonBenefitsService {
     private readonly planServiceRepo: Repository<PlanService>,
     @InjectRepository(ContractPersonExclusion)
     private readonly exclusionRepo: Repository<ContractPersonExclusion>,
+    private readonly dataSource: DataSource,
   ) {}
 
   async getPersonBenefits(
@@ -127,6 +129,12 @@ export class PersonBenefitsService {
       }
     }
 
+    const usageByService = await resolveUsageByService(
+      this.dataSource.manager,
+      activeCp.id,
+      planServices,
+    );
+
     // 7. Map and classify each plan service (Tri-State Hierarchy)
     const services: PersonBenefitItemDto[] = planServices.map((ps) => {
       const medicalService = ps.medicalService;
@@ -146,6 +154,11 @@ export class PersonBenefitsService {
       const matchingExclusion = serviceExclusion ?? categoryExclusion;
 
       const waitingPeriodDays = Number(ps.waitingPeriodDays ?? 0);
+      const usage = usageByService.get(medicalServiceId) ?? {
+        usedCount: 0,
+        remainingCount: null,
+        isLimitExceeded: false,
+      };
 
       // Precedence 1: EXCLUDED
       if (matchingExclusion) {
@@ -182,6 +195,9 @@ export class PersonBenefitsService {
           ps.limitQuantity !== null && ps.limitQuantity !== undefined
             ? Number(ps.limitQuantity)
             : null,
+        usedCount: usage.usedCount,
+        remainingCount: usage.remainingCount,
+        isLimitExceeded: usage.isLimitExceeded,
         waitingPeriodDays,
         remainingWaitingPeriodDays,
         copayAmount: Number(ps.copayAmount ?? 0),

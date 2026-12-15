@@ -14,6 +14,7 @@ export interface EvaluateServiceFrequencyLimitParams {
   readonly limitQuantity: number | null | undefined;
   readonly usedCount: number;
   readonly serviceName?: string;
+  readonly medicalServiceId?: string;
 }
 
 export type ServiceFrequencyEvaluation =
@@ -26,6 +27,8 @@ export type ServiceFrequencyEvaluation =
       readonly reason: string;
       readonly usedCount: number;
       readonly limitQuantity: number;
+      readonly limitType: PlanServiceLimitType;
+      readonly medicalServiceId: string | null;
     };
 
 export interface ValidateServiceFrequencyOverrideParams {
@@ -100,6 +103,8 @@ export function evaluateServiceFrequencyLimit(
       allowed: false,
       usedCount: normalizedUsed,
       limitQuantity: normalizedLimit,
+      limitType,
+      medicalServiceId: params.medicalServiceId ?? null,
       reason: `Se alcanzó el límite de frecuencia ${periodLabel}${serviceLabel} (${normalizedUsed}/${normalizedLimit}).`,
     };
   }
@@ -152,5 +157,36 @@ export function validateServiceFrequencyOverride(
   return {
     authorized: true,
     note: `[Excepción Límite de Frecuencia]: ${trimmedReason}`,
+  };
+}
+
+export interface ServiceUsageSummary {
+  readonly usedCount: number;
+  readonly remainingCount: number | null;
+  readonly isLimitExceeded: boolean;
+}
+
+/**
+ * Resume el uso de un servicio del plan frente a su límite (MONTHLY/ANNUAL).
+ * Sin límite (UNLIMITED o cantidad nula) no hay restante ni se considera excedido.
+ */
+export function buildServiceUsageSummary(params: {
+  readonly limitType: PlanServiceLimitType | string;
+  readonly limitQuantity: number | null | undefined;
+  readonly usedCount: number;
+}): ServiceUsageSummary {
+  const used = Math.max(0, Number(params.usedCount || 0));
+  const hasLimit =
+    params.limitType !== PlanServiceLimitType.UNLIMITED &&
+    params.limitQuantity !== null &&
+    params.limitQuantity !== undefined;
+  if (!hasLimit) {
+    return { usedCount: used, remainingCount: null, isLimitExceeded: false };
+  }
+  const limit = Number(params.limitQuantity);
+  return {
+    usedCount: used,
+    remainingCount: Math.max(0, limit - used),
+    isLimitExceeded: used >= limit,
   };
 }
