@@ -6,6 +6,7 @@ import { EntityNotFoundException } from '../../common/exceptions/domain-exceptio
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { Eventuality } from '../../eventualities/entities/eventuality.entity';
 import { roundMoney } from '../../inventory/helpers/inventory-domain.helper';
+import { resolveCapableWarehouseInTx } from '../../inventory/helpers/inventory-warehouse-tx.helper';
 import { validateStaffDispensationMetadata } from '../../inventory/helpers/staff-dispensation.helper';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
 import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
@@ -84,18 +85,25 @@ export class NursingTreatmentExecutionService {
       validateStaffDispensationMetadata(dto.staffDispensation);
     }
     const appliedFactor = await this.resolveAppliedFactor(eventuality);
+    const warehouse = await resolveCapableWarehouseInTx(
+      em,
+      'TREATMENT_APPLICATION',
+      dto.warehouseId,
+    );
 
     const medTotals = await processAppliedMedicationsInTx(em, this.inventoryStockService, {
       order,
       orderItems,
       normalizedApplied: normalized.appliedItems,
       appliedFactor,
+      warehouseId: warehouse.id,
       userId,
     });
     const matTotals = await processMaterialsInTx(em, this.inventoryStockService, {
       order,
       materials: normalized.materials,
       appliedFactor,
+      warehouseId: warehouse.id,
       userId,
     });
     if (staffTarget && this.staffDispensationService) {
@@ -124,6 +132,7 @@ export class NursingTreatmentExecutionService {
 
     const now = new Date();
     order.status = TreatmentApplicationOrderStatus.APPLIED;
+    order.warehouseId = warehouse.id;
     order.appliedByUserId = userId;
     order.appliedAt = now;
     order.startedAt = order.startedAt ?? now;
@@ -155,6 +164,7 @@ export class NursingTreatmentExecutionService {
         eventuality: { contractPerson: { contract: true, plan: true } },
         person: true,
         orderedByDoctor: true,
+        warehouse: true,
         items: { variant: { product: true } },
         materials: { variant: { product: true } },
       },

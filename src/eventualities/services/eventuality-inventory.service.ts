@@ -9,6 +9,7 @@ import {
 import { CoveragePeriodService } from '../../contracts/services/coverage-period.service';
 import { InventoryMovementType } from '../../inventory/entities/inventory-movement.entity';
 import { roundMoney } from '../../inventory/helpers/inventory-domain.helper';
+import { resolveCapableWarehouseInTx } from '../../inventory/helpers/inventory-warehouse-tx.helper';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
 import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
@@ -68,6 +69,7 @@ export class EventualityInventoryService {
   ): Promise<DispatchEventualityInventoryResult> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
     const eventuality = await this.lockEditableEventuality(em, eventualityId);
+    const warehouse = await resolveCapableWarehouseInTx(em, 'DISPATCH', dto.warehouseId);
     const staffTarget = await resolveAndValidateStaffDispatchTargetInTx(
       em,
       this.staffDispensationService,
@@ -83,7 +85,14 @@ export class EventualityInventoryService {
     let totalCoveredAdded = 0;
 
     for (const item of sortedItems) {
-      const itemResult = await this.dispatchSingleItem(em, eventuality, item, factor, userId);
+      const itemResult = await this.dispatchSingleItem(
+        em,
+        eventuality,
+        item,
+        factor,
+        warehouse.id,
+        userId,
+      );
       dispatchedDetails.push(...itemResult.details);
       totalAddedCost = roundMoney(totalAddedCost + itemResult.addedCost);
       totalCoveredAdded = roundMoney(totalCoveredAdded + itemResult.coveredAdded);
@@ -215,12 +224,14 @@ export class EventualityInventoryService {
     eventuality: Eventuality,
     item: DispatchEventualityInventoryItemDto,
     factor: number,
+    warehouseId: string,
     userId?: string,
   ) {
     const note =
       item.notes ?? `Despacho a eventualidad ${eventuality.claimNumber || eventuality.id}`;
     const deduction = await this.inventoryStockService.deductStockFefoWithinTransaction(em, {
       variantId: item.variantId,
+      warehouseId,
       batchId: item.batchId,
       quantity: item.quantity,
       movementType: InventoryMovementType.EXIT_EVENTUALITY,

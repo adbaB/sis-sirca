@@ -25,6 +25,8 @@ export interface ConsolidatedVariantInput {
 export interface ConsolidatedBatchInput {
   readonly id: string;
   readonly variantId: string;
+  readonly warehouseId?: string;
+  readonly warehouseName?: string | null;
   readonly batchNumber: string;
   readonly commercialBrand?: string | null;
   readonly expirationDate?: Date | string | null;
@@ -36,6 +38,7 @@ export interface ConsolidatedBatchInput {
 export interface KardexMovementInput {
   readonly id: string;
   readonly movementType: InventoryMovementType;
+  readonly warehouseName?: string | null;
   readonly sku: string;
   readonly productName: string;
   readonly batchNumber?: string | null;
@@ -81,6 +84,7 @@ export interface StockAlertRow {
 export interface BatchAlertRow {
   readonly batchId: string;
   readonly variantId: string;
+  readonly warehouseName?: string;
   readonly sku: string;
   readonly productName: string;
   readonly batchNumber: string;
@@ -95,6 +99,7 @@ export interface BatchAlertRow {
 export interface KardexReportRow {
   readonly id: string;
   readonly dateFormatted: string;
+  readonly warehouseName?: string;
   readonly movementType: InventoryMovementType;
   readonly movementTypeLabel: string;
   readonly direction: 'ENTRADA' | 'SALIDA';

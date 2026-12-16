@@ -25,6 +25,11 @@ export class QueryInventoryMovementsDto extends PaginationQueryDto {
 
   @IsOptional()
   @Transform(({ value }) => trimOptionalString(value))
+  @IsUUID('4')
+  readonly warehouseId?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => trimOptionalString(value))
   @IsEnum(InventoryMovementType)
   readonly movementType?: InventoryMovementType;
 

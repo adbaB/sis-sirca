@@ -38,8 +38,8 @@ export class InventoryProductsController {
 
   @Get('kpis')
   @RequirePermissions('read:inventory', 'read:plans', 'attend:aps', 'create:eventualities')
-  getKpis() {
-    return this.stockQueryService.getKpiSummary();
+  getKpis(@Query('warehouseId', new ParseUUIDPipe({ optional: true })) warehouseId?: string) {
+    return this.stockQueryService.getKpiSummary(warehouseId);
   }
 
   @Get('categories')

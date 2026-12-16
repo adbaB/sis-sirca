@@ -12,6 +12,7 @@ import {
 } from '../../inventory/entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { InventoryProductType } from '../../inventory/entities/inventory-product.entity';
+import { InventoryWarehouse } from '../../inventory/entities/inventory-warehouse.entity';
 import { PdfService } from '../../pdf/services/pdf.service';
 import { InventoryConsolidatedReportService } from './inventory-consolidated-report.service';
 
@@ -89,6 +90,16 @@ describe('InventoryConsolidatedReportService', () => {
           useValue: { createQueryBuilder: vi.fn(() => makeQb([mockMovement])) },
         },
         {
+          provide: getRepositoryToken(InventoryWarehouse),
+          useValue: {
+            findOne: vi.fn().mockResolvedValue({
+              id: 'wh-1',
+              code: 'ALM-PRINCIPAL',
+              name: 'Almacén Principal',
+            }),
+          },
+        },
+        {
           provide: PdfService,
           useValue: { generatePdf: vi.fn().mockResolvedValue(Buffer.from('pdf-inv')) },
         },
@@ -136,5 +147,16 @@ describe('InventoryConsolidatedReportService', () => {
       }),
       { landscape: true },
     );
+  });
+
+  it('filters report data by warehouseId and reflects warehouse stock and label', async () => {
+    const data = await service.buildReportData({
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      warehouseId: 'wh-1',
+    });
+
+    expect(data.filtersSummary).toContain('Almacén: Almacén Principal');
+    expect(data.stockRows[0].currentStock).toBe(0); // mockBatch is EXPIRED, not ACTIVE
   });
 });

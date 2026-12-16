@@ -96,6 +96,12 @@ export class ExecuteTreatmentOrderMaterialDto {
  * Payload para ejecutar y cerrar la aplicación de una orden de tratamiento en enfermería.
  */
 export class ExecuteTreatmentOrderDto {
+  /** Almacén origen habilitado para aplicación de tratamiento (`allowsTreatmentApplication=true`). */
+  @IsOptional()
+  @Transform(({ value }) => trimOptionalString(value))
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
+
   @IsArray()
   @ValidateNested({ each: true })
   @Type(() => ExecuteTreatmentOrderAppliedItemDto)

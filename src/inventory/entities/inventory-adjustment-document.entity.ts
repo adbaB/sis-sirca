@@ -13,6 +13,7 @@ import {
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import type { User } from '../../users/entities/user.entity';
 import type { InventoryAdjustmentItem } from './inventory-adjustment-item.entity';
+import type { InventoryWarehouse } from './inventory-warehouse.entity';
 
 export enum InventoryAdjustmentReasonCategory {
   PHYSICAL_COUNT = 'PHYSICAL_COUNT',
@@ -24,6 +25,7 @@ export enum InventoryAdjustmentReasonCategory {
 
 @Entity('inventory_adjustment_documents')
 @Index('UQ_inv_adj_docs_number', ['documentNumber'], { unique: true })
+@Index('IDX_inv_adj_docs_warehouse_id', ['warehouseId'])
 @Index('IDX_inv_adj_docs_user_id', ['performedByUserId'])
 @Check(
   'CHK_inv_adj_reason_cat',
@@ -37,6 +39,13 @@ export class InventoryAdjustmentDocument {
 
   @Column({ type: 'varchar', length: 30, name: 'document_number' })
   documentNumber: string;
+
+  @Column({ type: 'uuid', name: 'warehouse_id' })
+  warehouseId: string;
+
+  @ManyToOne('InventoryWarehouse', { nullable: false, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'warehouse_id', foreignKeyConstraintName: 'FK_inv_adj_docs_warehouse' })
+  warehouse?: InventoryWarehouse;
 
   @Column({ type: 'timestamptz', name: 'adjustment_date', default: () => 'now()' })
   adjustmentDate: Date;

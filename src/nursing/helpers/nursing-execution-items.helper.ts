@@ -36,10 +36,11 @@ export async function processAppliedMedicationsInTx(
     readonly orderItems: TreatmentApplicationOrderItem[];
     readonly normalizedApplied: readonly NormalizedAppliedItem[];
     readonly appliedFactor: number;
+    readonly warehouseId: string;
     readonly userId: string;
   },
 ): Promise<NursingTotals> {
-  const { order, orderItems, normalizedApplied, appliedFactor, userId } = params;
+  const { order, orderItems, normalizedApplied, appliedFactor, warehouseId, userId } = params;
   const appliedMap = new Map(normalizedApplied.map((i) => [i.orderItemId, i]));
   const itemRepo = em.getRepository(TreatmentApplicationOrderItem);
   const ordered = [...orderItems].sort((a, b) =>
@@ -71,6 +72,7 @@ export async function processAppliedMedicationsInTx(
 
     const deduction = await inventoryStockService.deductStockFefoWithinTransaction(em, {
       variantId: item.inventoryVariantId,
+      warehouseId,
       quantity: input.quantityApplied,
       movementType: InventoryMovementType.EXIT_NURSING_APPLICATION,
       eventualityId: order.eventualityId,
@@ -113,10 +115,11 @@ export async function processMaterialsInTx(
     readonly order: TreatmentApplicationOrder;
     readonly materials: readonly NormalizedMaterialUsage[];
     readonly appliedFactor: number;
+    readonly warehouseId: string;
     readonly userId: string;
   },
 ): Promise<NursingTotals> {
-  const { order, materials, appliedFactor, userId } = params;
+  const { order, materials, appliedFactor, warehouseId, userId } = params;
   const sorted = [...materials].sort((a, b) => a.variantId.localeCompare(b.variantId));
   const variantRepo = em.getRepository(InventoryProductVariant);
   const productRepo = em.getRepository(InventoryProduct);
@@ -137,6 +140,7 @@ export async function processMaterialsInTx(
 
     const deduction = await inventoryStockService.deductStockFefoWithinTransaction(em, {
       variantId: mat.variantId,
+      warehouseId,
       quantity: mat.quantityUsed,
       movementType: InventoryMovementType.EXIT_NURSING_APPLICATION,
       eventualityId: order.eventualityId,

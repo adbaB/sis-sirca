@@ -17,6 +17,7 @@ import {
 } from '../../common/transformers/decimal.transformer';
 import type { InventoryBatch } from './inventory-batch.entity';
 import type { InventoryProduct } from './inventory-product.entity';
+import type { WarehouseStockSummary } from '../helpers/inventory-warehouse-stock.helper';
 
 export interface IngredientConcentrationItem {
   readonly ingredient: string;
@@ -173,6 +174,12 @@ export class InventoryProductVariant {
 
   @OneToMany('InventoryBatch', (batch: InventoryBatch) => batch.variant)
   batches?: InventoryBatch[];
+
+  /** Propiedad calculada en memoria para el desglose de stock por almacén. */
+  warehouseStocks?: WarehouseStockSummary[];
+
+  /** Stock disponible en el almacén filtrado cuando la consulta especifica `warehouseId`. */
+  warehouseStock?: number;
 
   @CreateDateColumn({ type: 'timestamptz', name: 'created_at' })
   createdAt: Date;

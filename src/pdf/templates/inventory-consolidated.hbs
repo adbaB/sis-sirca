@@ -218,6 +218,7 @@
       <thead>
         <tr>
           <th>Fecha / Hora</th>
+          <th>Almacén</th>
           <th>Tipo de Movimiento</th>
           <th class="text-center">Dir.</th>
           <th>SKU</th>
@@ -235,6 +236,7 @@
           {{#each kardexRows}}
             <tr>
               <td class="text-center">{{ this.dateFormatted }}</td>
+              <td>{{ this.warehouseName }}</td>
               <td>{{ this.movementTypeLabel }}</td>
               <td class="text-center">{{ this.direction }}</td>
               <td>{{ this.sku }}</td>
@@ -248,7 +250,7 @@
             </tr>
           {{/each}}
         {{else}}
-          <tr><td colspan="11" class="empty-msg">Sin movimientos registrados en el rango seleccionado.</td></tr>
+          <tr><td colspan="12" class="empty-msg">Sin movimientos registrados en el rango seleccionado.</td></tr>
         {{/if}}
       </tbody>
     </table>

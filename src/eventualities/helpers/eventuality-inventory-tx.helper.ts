@@ -18,6 +18,10 @@ import {
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { roundMoney, roundQuantity } from '../../inventory/helpers/inventory-domain.helper';
 import {
+  computeVariantWarehouseStockInTx,
+  resolveWarehouseInTx,
+} from '../../inventory/helpers/inventory-warehouse-tx.helper';
+import {
   type StaffDispensationMetadataInput,
   validateStaffDispensationMetadata,
 } from '../../inventory/helpers/staff-dispensation.helper';
@@ -39,6 +43,7 @@ import {
 export interface RestoreInventoryReturnStockParams {
   readonly variant: InventoryProductVariant;
   readonly batchId: string | null;
+  readonly warehouseId?: string | null;
   readonly quantity: number;
   readonly unitCost: number;
   readonly eventualityId: string;
@@ -55,19 +60,34 @@ export async function restoreBatchAndVariantStockInTx(
   params: RestoreInventoryReturnStockParams,
 ): Promise<InventoryMovement> {
   const qty = roundQuantity(params.quantity);
+  let resolvedWarehouseId = params.warehouseId ?? undefined;
+  let restoredBatch: InventoryBatch | null = null;
   if (params.batchId) {
     const batchRepo = em.getRepository(InventoryBatch);
-    const batch = await batchRepo.findOne({
+    restoredBatch = await batchRepo.findOne({
       where: { id: params.batchId },
       lock: { mode: 'pessimistic_write' },
     });
-    if (batch) {
-      batch.availableQuantity = roundQuantity(Number(batch.availableQuantity) + qty);
-      if (batch.status === InventoryBatchStatus.DEPLETED) {
-        batch.status = InventoryBatchStatus.ACTIVE;
-      }
-      await batchRepo.save(batch);
+    if (restoredBatch?.warehouseId) {
+      resolvedWarehouseId = restoredBatch.warehouseId;
     }
+  }
+  if (!resolvedWarehouseId) {
+    const fallbackWarehouse = await resolveWarehouseInTx(em);
+    resolvedWarehouseId = fallbackWarehouse.id;
+  }
+
+  const whStockBefore = await computeVariantWarehouseStockInTx(
+    em,
+    params.variant.id,
+    resolvedWarehouseId,
+  );
+  if (restoredBatch) {
+    restoredBatch.availableQuantity = roundQuantity(Number(restoredBatch.availableQuantity) + qty);
+    if (restoredBatch.status === InventoryBatchStatus.DEPLETED) {
+      restoredBatch.status = InventoryBatchStatus.ACTIVE;
+    }
+    await em.getRepository(InventoryBatch).save(restoredBatch);
   }
 
   const stockBefore = roundQuantity(Number(params.variant.currentStock));
@@ -75,15 +95,17 @@ export async function restoreBatchAndVariantStockInTx(
   params.variant.currentStock = stockAfter;
   await em.getRepository(InventoryProductVariant).save(params.variant);
 
+  const whStockAfter = roundQuantity(whStockBefore + qty);
   const movementRepo = em.getRepository(InventoryMovement);
   return movementRepo.save(
     movementRepo.create({
       variantId: params.variant.id,
       batchId: params.batchId,
+      warehouseId: resolvedWarehouseId,
       movementType: InventoryMovementType.ENTRY_RETURN,
       quantity: qty,
-      stockBefore,
-      stockAfter,
+      stockBefore: whStockBefore,
+      stockAfter: whStockAfter,
       unitCost: roundMoney(params.unitCost),
       eventualityId: params.eventualityId,
       performedByUserId: params.userId ?? null,
@@ -191,6 +213,7 @@ export async function applyReturnInventoryUpdatesInTx(
   const returnMovement = await restoreBatchAndVariantStockInTx(em, {
     variant,
     batchId: origMovement?.batchId ?? null,
+    warehouseId: origMovement?.warehouseId ?? null,
     quantity,
     unitCost: Number(origMovement?.unitCost ?? detail.unitCost ?? 0),
     eventualityId: detail.eventualityId,

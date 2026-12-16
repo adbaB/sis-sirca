@@ -14,12 +14,14 @@ import { roundMoney } from './inventory-domain.helper';
 
 export function buildAdjustmentDocPayload(
   documentNumber: string,
+  warehouseId: string,
   reasonCategory: InventoryAdjustmentReasonCategory,
   reasonNotes: string,
   userId: string,
 ): Partial<InventoryAdjustmentDocument> {
   return {
     documentNumber,
+    warehouseId,
     adjustmentDate: new Date(),
     reasonCategory,
     reasonNotes,
@@ -32,6 +34,7 @@ export function buildAdjustmentDocPayload(
 
 export function buildAdjustmentBatchPayload(
   variantId: string,
+  warehouseId: string,
   documentNumber: string,
   lineIndex: number,
   lineDto: CreateInventoryAdjustmentItemDto,
@@ -39,6 +42,7 @@ export function buildAdjustmentBatchPayload(
 ) {
   return {
     variantId,
+    warehouseId,
     batchNumber: lineDto.newBatchNumber ?? `${documentNumber}-${lineIndex + 1}`,
     commercialBrand: lineDto.commercialBrand ?? null,
     expirationDate: lineDto.expirationDate ?? null,
@@ -52,6 +56,7 @@ export function buildAdjustmentBatchPayload(
 export function buildAdjustmentEntryMovementPayload(params: {
   variantId: string;
   batchId: string;
+  warehouseId: string;
   metrics: AdjustmentLineMetrics;
   stockAfter: number;
   documentNumber: string;
@@ -62,6 +67,7 @@ export function buildAdjustmentEntryMovementPayload(params: {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
+    warehouseId: params.warehouseId,
     movementType: InventoryMovementType.ENTRY_ADJUSTMENT,
     quantity: params.metrics.deltaQuantity,
     stockBefore: params.metrics.theoreticalStock,
@@ -99,18 +105,22 @@ export function buildAdjustmentItemFromMetrics(
 export function buildBatchStatusMovementPayload(params: {
   variantId: string;
   batchId: string;
+  warehouseId: string;
   batchUnitCost: number;
   plan: BatchStatusTransitionPlan;
+  stockBefore?: number;
+  stockAfter?: number;
   reason: string;
   userId?: string;
 }) {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
+    warehouseId: params.warehouseId,
     movementType: params.plan.movementType,
     quantity: params.plan.movementQuantity,
-    stockBefore: params.plan.stockBefore,
-    stockAfter: params.plan.stockAfter,
+    stockBefore: params.stockBefore ?? params.plan.stockBefore,
+    stockAfter: params.stockAfter ?? params.plan.stockAfter,
     unitCost: roundMoney(Number(params.batchUnitCost)),
     performedByUserId: params.userId ?? null,
     reasonOrNotes: params.reason,

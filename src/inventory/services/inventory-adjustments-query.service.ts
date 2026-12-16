@@ -26,6 +26,7 @@ export class InventoryAdjustmentsQueryService {
 
     const qb = this.docRepo
       .createQueryBuilder('doc')
+      .leftJoinAndSelect('doc.warehouse', 'warehouse')
       .leftJoinAndSelect('doc.performedByUser', 'performedByUser')
       .leftJoinAndSelect('doc.items', 'items')
       .leftJoinAndSelect('items.variant', 'variant')
@@ -34,6 +35,9 @@ export class InventoryAdjustmentsQueryService {
       .orderBy('doc.adjustmentDate', 'DESC')
       .addOrderBy('doc.createdAt', 'DESC');
 
+    if (query.warehouseId) {
+      qb.andWhere('doc.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
+    }
     if (query.reasonCategory) {
       qb.andWhere('doc.reasonCategory = :reasonCategory', { reasonCategory: query.reasonCategory });
     }
@@ -60,7 +64,11 @@ export class InventoryAdjustmentsQueryService {
     const repo = em ? em.getRepository(InventoryAdjustmentDocument) : this.docRepo;
     const doc = await repo.findOne({
       where: { id },
-      relations: { performedByUser: true, items: { variant: { product: true }, batch: true } },
+      relations: {
+        warehouse: true,
+        performedByUser: true,
+        items: { variant: { product: true }, batch: true },
+      },
       order: { items: { createdAt: 'ASC' } },
     });
     if (!doc) throw new EntityNotFoundException('InventoryAdjustmentDocument', id);

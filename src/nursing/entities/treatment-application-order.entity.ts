@@ -14,6 +14,7 @@ import { decimalTransformer } from '../../common/transformers/decimal.transforme
 import type { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import type { Doctor } from '../../doctors/entities/doctor.entity';
 import type { Eventuality } from '../../eventualities/entities/eventuality.entity';
+import type { InventoryWarehouse } from '../../inventory/entities/inventory-warehouse.entity';
 import type { Person } from '../../persons/entities/person.entity';
 import type { User } from '../../users/entities/user.entity';
 import type { TreatmentApplicationMaterial } from './treatment-application-material.entity';
@@ -43,6 +44,7 @@ export interface NursingVitalSigns {
 @Index('IDX_tao_doctor_id', ['orderedByDoctorId'])
 @Index('IDX_tao_ordered_user_id', ['orderedByUserId'])
 @Index('IDX_tao_applied_user_id', ['appliedByUserId'])
+@Index('IDX_tao_warehouse_id', ['warehouseId'])
 @Index('IDX_tao_status', ['status'])
 @Check('CHK_tao_status', `"status" IN ('PENDING', 'IN_PROGRESS', 'APPLIED', 'CANCELLED')`)
 @Check('CHK_tao_total_inv_cost', '"total_inventory_cost" >= 0')
@@ -95,6 +97,13 @@ export class TreatmentApplicationOrder {
   @ManyToOne('User', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'applied_by_user_id', foreignKeyConstraintName: 'FK_tao_applied_user' })
   appliedByUser?: User | null;
+
+  @Column({ type: 'uuid', nullable: true, name: 'warehouse_id' })
+  warehouseId?: string | null;
+
+  @ManyToOne('InventoryWarehouse', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'warehouse_id', foreignKeyConstraintName: 'FK_tao_warehouse' })
+  warehouse?: InventoryWarehouse | null;
 
   @Column({ type: 'varchar', length: 20, default: TreatmentApplicationOrderStatus.PENDING })
   status: TreatmentApplicationOrderStatus;

@@ -130,7 +130,11 @@
     </div>
   </header>
 
-  <section class="meta-grid">
+  <section class="meta-grid" style="grid-template-columns: repeat(4, 1fr);">
+    <div>
+      <span class="meta-label">Almacén</span>
+      <span class="meta-value">{{ warehouseLabel }}</span>
+    </div>
     <div>
       <span class="meta-label">Categoría de Motivo</span>
       <span class="meta-value">{{ reasonCategoryLabel }}</span>

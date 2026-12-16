@@ -20,6 +20,9 @@ export class RegisterBatchEntryDto {
   @IsUUID('4', { message: 'El ID de variante debe ser un UUID válido.' })
   @IsNotEmpty()
   readonly variantId: string;
+  @IsOptional()
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
   @Transform(({ value }) => trimString(value))
   @IsString()
   @IsNotEmpty({ message: 'El número de lote es obligatorio.' })
@@ -91,6 +94,9 @@ export class RegisterStockExitDto {
   @IsUUID('4', { message: 'El ID de variante debe ser un UUID válido.' })
   @IsNotEmpty()
   readonly variantId: string;
+  @IsOptional()
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
   @IsOptional()
   @IsUUID('4', { message: 'El ID del lote debe ser un UUID válido.' })
   readonly batchId?: string;

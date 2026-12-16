@@ -12,6 +12,7 @@ import {
 import { dateColumnTransformer } from '../../common/transformers/date.transformer';
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import type { InventoryProductVariant } from './inventory-product-variant.entity';
+import type { InventoryWarehouse } from './inventory-warehouse.entity';
 
 export enum InventoryBatchStatus {
   ACTIVE = 'ACTIVE',
@@ -22,6 +23,8 @@ export enum InventoryBatchStatus {
 
 @Entity('inventory_batches')
 @Index('IDX_inv_batches_variant_id', ['variantId'])
+@Index('IDX_inv_batches_warehouse_id', ['warehouseId'])
+@Index('IDX_inv_batches_wh_variant_status', ['warehouseId', 'variantId', 'status'])
 @Index('IDX_inv_batches_expiration_date', ['expirationDate'])
 @Check('CHK_inv_batches_initial_qty', '"initial_quantity" > 0')
 @Check('CHK_inv_batches_available_qty', '"available_quantity" >= 0')
@@ -40,6 +43,16 @@ export class InventoryBatch {
   })
   @JoinColumn({ name: 'variant_id', foreignKeyConstraintName: 'FK_inv_batches_variant' })
   variant?: InventoryProductVariant;
+
+  @Column({ type: 'uuid', name: 'warehouse_id' })
+  warehouseId: string;
+
+  @ManyToOne('InventoryWarehouse', {
+    nullable: false,
+    onDelete: 'RESTRICT',
+  })
+  @JoinColumn({ name: 'warehouse_id', foreignKeyConstraintName: 'FK_inv_batches_warehouse' })
+  warehouse?: InventoryWarehouse;
 
   @Column({ type: 'varchar', length: 80, name: 'batch_number' })
   batchNumber: string;

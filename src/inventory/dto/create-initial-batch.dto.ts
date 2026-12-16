@@ -6,6 +6,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -75,4 +76,8 @@ export class InitialBatchInputDto {
   @IsString()
   @MaxLength(100)
   readonly invoiceReference?: string;
+
+  @IsOptional()
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
 }

@@ -44,6 +44,7 @@ export class NursingOrdersQueryService {
       .leftJoinAndSelect('ord.eventuality', 'eventuality')
       .leftJoinAndSelect('ord.person', 'person')
       .leftJoinAndSelect('ord.orderedByDoctor', 'orderedByDoctor')
+      .leftJoinAndSelect('ord.warehouse', 'warehouse')
       .leftJoinAndSelect('ord.items', 'items')
       .leftJoinAndSelect('items.variant', 'itemVariant')
       .leftJoinAndSelect('itemVariant.product', 'itemProduct')
@@ -122,6 +123,7 @@ export class NursingOrdersQueryService {
       relations: {
         person: true,
         orderedByDoctor: true,
+        warehouse: true,
         items: { variant: { product: true } },
         materials: { variant: { product: true } },
       },
@@ -142,6 +144,7 @@ export class NursingOrdersQueryService {
         orderedByDoctor: true,
         orderedByUser: true,
         appliedByUser: true,
+        warehouse: true,
         items: { variant: { product: true } },
         materials: { variant: { product: true } },
       },

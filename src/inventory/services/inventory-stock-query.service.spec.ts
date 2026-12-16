@@ -9,15 +9,47 @@ describe('InventoryStockQueryService', () => {
   let variantRepo: { find: ReturnType<typeof vi.fn> };
   let batchRepo: { find: ReturnType<typeof vi.fn> };
   let movementRepo: { createQueryBuilder: ReturnType<typeof vi.fn> };
+  let warehouseRepo: { find: ReturnType<typeof vi.fn> };
+  let roleRepo: { findOne: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
     variantRepo = { find: vi.fn() };
     batchRepo = { find: vi.fn() };
     movementRepo = { createQueryBuilder: vi.fn() };
+    warehouseRepo = {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'wh-principal',
+          code: 'ALM-PRINCIPAL',
+          name: 'Almacén Principal',
+          isDefault: true,
+          allowsDispatch: true,
+          allowsTreatmentApplication: false,
+          isActive: true,
+        },
+        {
+          id: 'wh-enfermeria',
+          code: 'ALM-ENFERMERIA',
+          name: 'Almacén de Enfermería',
+          isDefault: false,
+          allowsDispatch: false,
+          allowsTreatmentApplication: true,
+          isActive: true,
+        },
+      ]),
+    };
+    roleRepo = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'role-inv',
+        permissions: [{ name: 'read:inventory' }],
+      }),
+    };
     service = new InventoryStockQueryService(
       variantRepo as unknown as ConstructorParameters<typeof InventoryStockQueryService>[0],
       batchRepo as unknown as ConstructorParameters<typeof InventoryStockQueryService>[1],
       movementRepo as unknown as ConstructorParameters<typeof InventoryStockQueryService>[2],
+      warehouseRepo as unknown as ConstructorParameters<typeof InventoryStockQueryService>[3],
+      roleRepo as unknown as ConstructorParameters<typeof InventoryStockQueryService>[4],
     );
   });
 
@@ -115,6 +147,7 @@ describe('InventoryStockQueryService', () => {
         },
         batches: [
           {
+            warehouseId: 'wh-principal',
             status: InventoryBatchStatus.ACTIVE,
             availableQuantity: 12,
             expirationDate: '2029-05-01',
@@ -161,5 +194,59 @@ describe('InventoryStockQueryService', () => {
 
     const withOutOfStock = await service.findAvailableVariants({ includeOutOfStock: true });
     expect(withOutOfStock).toHaveLength(2);
+  });
+
+  it('restringe obligatoriamente el stock a almacenes con allowsTreatmentApplication=true cuando el usuario carece de read:inventory (Médico APS)', async () => {
+    roleRepo.findOne.mockResolvedValue({
+      id: 'role-doctor',
+      permissions: [{ name: 'attend:aps' }],
+    });
+    variantRepo.find.mockResolvedValue([
+      {
+        id: 'v-med',
+        productId: 'p1',
+        sku: 'AMOX-500',
+        unitOfMeasure: 'TABLETA',
+        currentStock: 25,
+        minStock: 5,
+        unitCost: 0.4,
+        salePrice: 0.8,
+        isActive: true,
+        product: {
+          id: 'p1',
+          code: 'MED-001',
+          name: 'Amoxicilina',
+          productType: InventoryProductType.MEDICAMENTO,
+          isCoveredByPolicy: true,
+          isActive: true,
+          activeIngredients: ['Amoxicilina'],
+        },
+        batches: [
+          {
+            warehouseId: 'wh-principal',
+            status: InventoryBatchStatus.ACTIVE,
+            availableQuantity: 20,
+            expirationDate: '2028-01-01',
+          },
+          {
+            warehouseId: 'wh-enfermeria',
+            status: InventoryBatchStatus.ACTIVE,
+            availableQuantity: 5,
+            expirationDate: '2029-05-01',
+          },
+        ],
+      },
+    ]);
+
+    const available = await service.findAvailableVariants(
+      { includeOutOfStock: false },
+      { userId: 'doc-user', roleId: 'role-doctor' },
+    );
+
+    expect(available).toHaveLength(1);
+    expect(available[0].currentStock).toBe(5);
+    expect(available[0].nearestExpirationDate).toBe('2029-05-01');
+    expect(available[0].warehouseStocks).toHaveLength(1);
+    expect(available[0].warehouseStocks?.[0].warehouseId).toBe('wh-enfermeria');
   });
 });

@@ -134,7 +134,7 @@ export function populateInventoryKardexSheet(
   kardexRows: readonly KardexReportRow[],
   s: KardexReportSummary,
 ): void {
-  const cols = 12;
+  const cols = 13;
   writeInventoryBanner(
     ws,
     'SIRCA - KARDEX DE MOVIMIENTOS DE INVENTARIO',
@@ -144,6 +144,7 @@ export function populateInventoryKardexSheet(
 
   const hdr = ws.addRow([
     'FECHA / HORA (CARACAS)',
+    'ALMACÉN',
     'TIPO DE MOVIMIENTO',
     'DIRECCIÓN',
     'SKU',
@@ -162,6 +163,7 @@ export function populateInventoryKardexSheet(
   for (const k of kardexRows) {
     const row = ws.addRow([
       k.dateFormatted,
+      k.warehouseName ?? '-',
       k.movementTypeLabel,
       k.direction,
       k.sku,
@@ -176,12 +178,13 @@ export function populateInventoryKardexSheet(
     ]);
     row.height = 20;
     for (let c = 1; c <= cols; c++) applyDataCellStyle(row.getCell(c));
-    row.getCell(10).numFmt = USD_FMT;
     row.getCell(11).numFmt = USD_FMT;
+    row.getCell(12).numFmt = USD_FMT;
   }
 
   const totalRow = ws.addRow([
     `RESUMEN: ${s.totalMovements} movs | Entradas: ${s.totalEntriesQty} ($${s.totalEntriesCost.toFixed(2)}) | Salidas: ${s.totalExitsQty} ($${s.totalExitsCost.toFixed(2)})`,
+    '',
     '',
     '',
     '',
@@ -198,7 +201,7 @@ export function populateInventoryKardexSheet(
   totalRow.height = 24;
   for (let c = 1; c <= cols; c++) applyGrandTotalStyle(totalRow.getCell(c), 'left');
 
-  [22, 24, 12, 18, 28, 16, 12, 14, 14, 18, 18, 32].forEach((w, i) => {
+  [22, 22, 24, 12, 18, 28, 16, 12, 14, 14, 18, 18, 32].forEach((w, i) => {
     ws.getColumn(i + 1).width = w;
   });
 }

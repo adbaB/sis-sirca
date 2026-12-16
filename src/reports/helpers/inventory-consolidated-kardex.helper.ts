@@ -50,6 +50,16 @@ export const MOVEMENT_TYPE_META: Record<InventoryMovementType, MovementMeta> = {
     direction: 'SALIDA',
     bucket: 'quarantineIn',
   },
+  [InventoryMovementType.TRANSFER_OUT]: {
+    label: 'Transferencia Salida',
+    direction: 'SALIDA',
+    bucket: 'exit',
+  },
+  [InventoryMovementType.TRANSFER_IN]: {
+    label: 'Transferencia Entrada',
+    direction: 'ENTRADA',
+    bucket: 'entry',
+  },
   [InventoryMovementType.EXIT_NURSING_APPLICATION]: {
     label: 'Aplicación Enfermería',
     direction: 'SALIDA',
@@ -91,6 +101,8 @@ export function buildKardexReportRows(movements: readonly KardexMovementInput[])
     ENTRY_RETURN: 0,
     QUARANTINE_IN: 0,
     QUARANTINE_OUT: 0,
+    TRANSFER_OUT: 0,
+    TRANSFER_IN: 0,
     EXIT_NURSING_APPLICATION: 0,
     EXIT_DISPENSATION: 0,
     EXIT_EVENTUALITY: 0,
@@ -132,6 +144,7 @@ export function buildKardexReportRows(movements: readonly KardexMovementInput[])
     return {
       id: m.id,
       dateFormatted: formatDateES(m.createdAt, 'dd/MM/yyyy HH:mm'),
+      warehouseName: m.warehouseName || '-',
       movementType: m.movementType,
       movementTypeLabel: meta.label,
       direction: meta.direction,

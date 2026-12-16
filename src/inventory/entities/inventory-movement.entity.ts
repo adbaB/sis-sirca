@@ -11,6 +11,8 @@ import {
 import { decimalTransformer } from '../../common/transformers/decimal.transformer';
 import type { InventoryBatch } from './inventory-batch.entity';
 import type { InventoryProductVariant } from './inventory-product-variant.entity';
+import type { InventoryTransfer } from './inventory-transfer.entity';
+import type { InventoryWarehouse } from './inventory-warehouse.entity';
 
 export enum InventoryMovementType {
   ENTRY_INITIAL = 'ENTRY_INITIAL',
@@ -19,6 +21,8 @@ export enum InventoryMovementType {
   ENTRY_RETURN = 'ENTRY_RETURN',
   QUARANTINE_IN = 'QUARANTINE_IN',
   QUARANTINE_OUT = 'QUARANTINE_OUT',
+  TRANSFER_OUT = 'TRANSFER_OUT',
+  TRANSFER_IN = 'TRANSFER_IN',
   EXIT_NURSING_APPLICATION = 'EXIT_NURSING_APPLICATION',
   EXIT_DISPENSATION = 'EXIT_DISPENSATION',
   EXIT_EVENTUALITY = 'EXIT_EVENTUALITY',
@@ -29,6 +33,8 @@ export enum InventoryMovementType {
 @Entity('inventory_movements')
 @Index('IDX_inv_movements_variant_id', ['variantId'])
 @Index('IDX_inv_movements_batch_id', ['batchId'])
+@Index('IDX_inv_movements_warehouse_id', ['warehouseId'])
+@Index('IDX_inv_movements_transfer_id', ['transferId'])
 @Index('IDX_inv_movements_eventuality_id', ['eventualityId'])
 @Index('IDX_inv_movements_user_id', ['performedByUserId'])
 @Index('IDX_inv_movements_created_type', ['createdAt', 'movementType'])
@@ -38,7 +44,7 @@ export enum InventoryMovementType {
 @Check('CHK_inv_movements_unit_cost', '"unit_cost" >= 0')
 @Check(
   'CHK_inv_movements_type',
-  `"movement_type" IN ('ENTRY_INITIAL', 'ENTRY_PURCHASE', 'ENTRY_ADJUSTMENT', 'ENTRY_RETURN', 'QUARANTINE_IN', 'QUARANTINE_OUT', 'EXIT_NURSING_APPLICATION', 'EXIT_DISPENSATION', 'EXIT_EVENTUALITY', 'EXIT_ADJUSTMENT', 'EXIT_EXPIRED')`,
+  `"movement_type" IN ('ENTRY_INITIAL', 'ENTRY_PURCHASE', 'ENTRY_ADJUSTMENT', 'ENTRY_RETURN', 'QUARANTINE_IN', 'QUARANTINE_OUT', 'TRANSFER_OUT', 'TRANSFER_IN', 'EXIT_NURSING_APPLICATION', 'EXIT_DISPENSATION', 'EXIT_EVENTUALITY', 'EXIT_ADJUSTMENT', 'EXIT_EXPIRED')`,
 )
 export class InventoryMovement {
   @PrimaryGeneratedColumn('uuid')
@@ -57,6 +63,20 @@ export class InventoryMovement {
   @ManyToOne('InventoryBatch', { nullable: true, onDelete: 'SET NULL' })
   @JoinColumn({ name: 'batch_id', foreignKeyConstraintName: 'FK_inv_movements_batch' })
   batch?: InventoryBatch | null;
+
+  @Column({ type: 'uuid', name: 'warehouse_id' })
+  warehouseId: string;
+
+  @ManyToOne('InventoryWarehouse', { nullable: false, onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'warehouse_id', foreignKeyConstraintName: 'FK_inv_movements_warehouse' })
+  warehouse?: InventoryWarehouse;
+
+  @Column({ type: 'uuid', nullable: true, name: 'transfer_id' })
+  transferId?: string | null;
+
+  @ManyToOne('InventoryTransfer', { nullable: true, onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'transfer_id', foreignKeyConstraintName: 'FK_inv_movements_transfer' })
+  transfer?: InventoryTransfer | null;
 
   @Column({ type: 'varchar', length: 40, name: 'movement_type' })
   movementType: InventoryMovementType;

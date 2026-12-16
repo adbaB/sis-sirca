@@ -6,6 +6,7 @@ import { InventoryAdjustmentReasonCategory } from '../entities/inventory-adjustm
 import { InventoryAdjustmentDirection } from '../entities/inventory-adjustment-item.entity';
 import { roundMoney } from '../helpers/inventory-domain.helper';
 import { InventoryAdjustmentsService } from './inventory-adjustments.service';
+import { InventoryTransfersService } from './inventory-transfers.service';
 
 const REASON_LABELS: Record<InventoryAdjustmentReasonCategory, string> = {
   [InventoryAdjustmentReasonCategory.PHYSICAL_COUNT]: 'Conteo Físico',
@@ -21,6 +22,7 @@ export class InventoryPdfService {
 
   constructor(
     private readonly adjustmentsService: InventoryAdjustmentsService,
+    private readonly transfersService: InventoryTransfersService,
     private readonly pdfService: PdfService,
   ) {}
 
@@ -63,6 +65,7 @@ export class InventoryPdfService {
     const templateData = {
       logo,
       documentNumber: doc.documentNumber,
+      warehouseLabel: doc.warehouse?.name ?? 'Almacén Principal',
       adjustmentDateFormatted: getCaracasDateTime(doc.adjustmentDate).toFormat(
         'dd/MM/yyyy hh:mm a',
       ),
@@ -88,5 +91,58 @@ export class InventoryPdfService {
 
     const safeNumber = doc.documentNumber.replace(/[^a-zA-Z0-9_-]/g, '');
     return { pdfBuffer, filename: `ajuste-inventario-${safeNumber}.pdf` };
+  }
+
+  async generateTransferPdf(id: string): Promise<{ pdfBuffer: Buffer; filename: string }> {
+    const transfer = await this.transfersService.findOne(id);
+    const logo = await loadLogoBase64(this.logger);
+
+    const items = (transfer.items ?? []).map((item, idx) => {
+      const qty = Number(item.quantity);
+      const unitCost = Number(item.unitCost);
+      const subtotal = roundMoney(qty * unitCost);
+      const exp = item.sourceBatch?.expirationDate
+        ? String(item.sourceBatch.expirationDate).slice(0, 10)
+        : '—';
+
+      return {
+        index: idx + 1,
+        sku: item.variant?.sku ?? '—',
+        productName: item.variant?.product?.name ?? item.variant?.sku ?? 'Variante',
+        batchNumber: item.sourceBatch?.batchNumber ?? '—',
+        expirationFormatted: exp,
+        quantityFormatted: qty.toFixed(3).replace(/\.?0+$/, ''),
+        unitCostFormatted: `$${unitCost.toFixed(2)}`,
+        subtotalFormatted: `$${subtotal.toFixed(2)}`,
+        notes: item.notes || '—',
+      };
+    });
+
+    const templateData = {
+      logo,
+      transferNumber: transfer.transferNumber,
+      transferDateFormatted: getCaracasDateTime(transfer.transferDate).toFormat(
+        'dd/MM/yyyy hh:mm a',
+      ),
+      sourceWarehouseLabel: transfer.sourceWarehouse?.name ?? transfer.sourceWarehouseId,
+      destinationWarehouseLabel:
+        transfer.destinationWarehouse?.name ?? transfer.destinationWarehouseId,
+      performedByLabel: transfer.performedByUser?.email ?? transfer.performedByUserId,
+      notes: transfer.notes ?? null,
+      totalUnitsFormatted: Number(transfer.totalUnits)
+        .toFixed(3)
+        .replace(/\.?0+$/, ''),
+      totalCostFormatted: `$${Number(transfer.totalCost).toFixed(2)}`,
+      items,
+    };
+
+    const pdfBuffer = await this.pdfService.generatePdf('inventory-transfer', templateData, {
+      landscape: false,
+      margin: { top: '20px', right: '20px', bottom: '45px', left: '20px' },
+      displayHeaderFooter: true,
+    });
+
+    const safeNumber = transfer.transferNumber.replace(/[^a-zA-Z0-9_-]/g, '');
+    return { pdfBuffer, filename: `transferencia-almacen-${safeNumber}.pdf` };
   }
 }

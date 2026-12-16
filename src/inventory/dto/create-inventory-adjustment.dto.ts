@@ -74,6 +74,11 @@ export class CreateInventoryAdjustmentItemDto {
  * Payload para emitir y aplicar atómicamente un Documento de Ajuste de Inventario (AJU-YYYY-NNNN).
  */
 export class CreateInventoryAdjustmentDto {
+  @IsOptional()
+  @Transform(({ value }) => trimOptionalString(value))
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
+
   @IsEnum(InventoryAdjustmentReasonCategory, {
     message: 'La categoría de motivo del ajuste no es válida.',
   })

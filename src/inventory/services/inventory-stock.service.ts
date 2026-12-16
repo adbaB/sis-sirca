@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
 import { resolveQueryRunner } from '../../common/context/request-context';
 import { Transactional } from '../../common/decorators/transactional.decorator';
-import { EntityNotFoundException, InvalidDomainOperationException } from '../../common/exceptions';
+import { InvalidDomainOperationException } from '../../common/exceptions';
 import { RegisterBatchEntryDto, RegisterStockExitDto } from '../dto/inventory-stock.dto';
 import { UpdateBatchQuantityDto } from '../dto/update-batch-quantity.dto';
 import { UpdateBatchStatusDto } from '../dto/update-batch-status.dto';
@@ -29,11 +29,17 @@ import {
 } from '../helpers/inventory-payload.helper';
 import {
   applyExitAllocationsInTx,
-  loadTargetBatchesForExit,
   lockVariantOrThrow,
   resolveAndValidateStaffExitTargetInTx,
   saveInventoryMovement,
 } from '../helpers/inventory-stock-tx.helper';
+import {
+  computeVariantWarehouseStockInTx,
+  lockBatchWithVariantInTx,
+  resolveCapableWarehouseInTx,
+  resolveDeductionWarehouseAndBatchesInTx,
+  resolveWarehouseInTx,
+} from '../helpers/inventory-warehouse-tx.helper';
 import { StaffDispensationService } from './staff-dispensation.service';
 
 export type { DeductStockFefoParams, DeductStockFefoResult };
@@ -59,6 +65,7 @@ export class InventoryStockService {
     movementType: InventoryMovementType = InventoryMovementType.ENTRY_PURCHASE,
   ): Promise<InventoryBatch> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const warehouse = await resolveWarehouseInTx(em, dto.warehouseId);
     const variant = await lockVariantOrThrow(em, dto.variantId);
     const conversion = convertBoxToMinimumUnit({
       boxesCount: dto.boxesCount,
@@ -73,16 +80,22 @@ export class InventoryStockService {
       );
     }
 
+    const whStockBefore = await computeVariantWarehouseStockInTx(em, variant.id, warehouse.id);
+    const whStockAfter = roundQuantity(whStockBefore + conversion.totalUnits);
     const batchRepo = em.getRepository(InventoryBatch);
-    const existingBatch = await findMatchingBatchInTx(em, variant.id, dto.batchNumber);
+    const existingBatch = await findMatchingBatchInTx(
+      em,
+      variant.id,
+      dto.batchNumber,
+      warehouse.id,
+    );
     const savedBatch = existingBatch
       ? await batchRepo.save(applyBatchReloadMutation(existingBatch, dto, conversion))
       : await batchRepo.save(
-          batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion)),
+          batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion, warehouse.id)),
         );
-    const stockBefore = roundQuantity(Number(variant.currentStock));
-    const stockAfter = roundQuantity(stockBefore + conversion.totalUnits);
-    variant.currentStock = stockAfter;
+
+    variant.currentStock = roundQuantity(Number(variant.currentStock) + conversion.totalUnits);
     if (conversion.unitCost > 0) variant.unitCost = conversion.unitCost;
     await em.getRepository(InventoryProductVariant).save(variant);
 
@@ -93,10 +106,11 @@ export class InventoryStockService {
       buildEntryMovementPayload({
         variantId: variant.id,
         batchId: savedBatch.id,
+        warehouseId: warehouse.id,
         movementType,
         conversion,
-        stockBefore,
-        stockAfter,
+        stockBefore: whStockBefore,
+        stockAfter: whStockAfter,
         reasonOrNotes,
         userId,
       }),
@@ -110,6 +124,15 @@ export class InventoryStockService {
     userId?: string,
   ): Promise<InventoryMovement[]> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const requiresDispatch =
+      dto.movementType === InventoryMovementType.EXIT_EVENTUALITY ||
+      dto.movementType === InventoryMovementType.EXIT_DISPENSATION;
+    const resolvedWarehouse = requiresDispatch
+      ? await resolveCapableWarehouseInTx(em, 'DISPATCH', dto.warehouseId)
+      : dto.warehouseId || !dto.batchId
+        ? await resolveWarehouseInTx(em, dto.warehouseId)
+        : undefined;
+
     const staffTarget = await resolveAndValidateStaffExitTargetInTx(
       em,
       this.staffDispensationService,
@@ -118,6 +141,7 @@ export class InventoryStockService {
     );
     const result = await this.deductStockFefoWithinTransaction(em, {
       variantId: dto.variantId,
+      warehouseId: resolvedWarehouse?.id,
       batchId: dto.batchId,
       movementType: dto.movementType,
       quantity: dto.quantity,
@@ -146,30 +170,32 @@ export class InventoryStockService {
   ): Promise<DeductStockFefoResult> {
     const manager = em ?? resolveQueryRunner(undefined, this.dataSource).manager;
     const variant = await lockVariantOrThrow(manager, params.variantId);
-    const batches = await loadTargetBatchesForExit(
-      manager.getRepository(InventoryBatch),
-      variant.id,
-      params.batchId,
-    );
-    const allocations = allocateFefoBatches(batches, params.quantity, {
-      excludeExpired: params.excludeExpired ?? true,
-    });
+    const { warehouseId, warehouseStockBefore, batches } =
+      await resolveDeductionWarehouseAndBatchesInTx(
+        manager,
+        variant.id,
+        params.warehouseId,
+        params.batchId,
+      );
 
-    const currentStock = roundQuantity(Number(variant.currentStock));
     const requested = roundQuantity(params.quantity);
-    if (currentStock < requested) {
+    if (
+      warehouseStockBefore < requested ||
+      roundQuantity(Number(variant.currentStock)) < requested
+    ) {
       throw new InvalidDomainOperationException(
-        `Stock insuficiente en la variante "${variant.sku}" (actual: ${currentStock}, solicitado: ${requested}).`,
+        `Stock insuficiente en el almacén para la variante "${variant.sku}" (disponible: ${warehouseStockBefore}, solicitado: ${requested}).`,
       );
     }
 
-    const movements = await applyExitAllocationsInTx(
-      manager,
-      variant,
-      batches,
-      allocations,
-      params,
-    );
+    const allocations = allocateFefoBatches(batches, params.quantity, {
+      excludeExpired: params.excludeExpired ?? true,
+    });
+    const movements = await applyExitAllocationsInTx(manager, variant, batches, allocations, {
+      ...params,
+      warehouseId,
+      warehouseStockBefore,
+    });
     const totalCost = roundMoney(
       allocations.reduce((sum, a) => sum + roundMoney(a.deductQuantity * a.unitCost), 0),
     );
@@ -188,17 +214,7 @@ export class InventoryStockService {
     userId?: string,
   ): Promise<InventoryBatch> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
-    const batchRepo = em.getRepository(InventoryBatch);
-    const meta = await batchRepo.findOne({ where: { id: batchId }, select: ['id', 'variantId'] });
-    if (!meta) throw new EntityNotFoundException('InventoryBatch', batchId);
-
-    const variant = await lockVariantOrThrow(em, meta.variantId);
-    const batch = await batchRepo.findOne({
-      where: { id: batchId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!batch) throw new EntityNotFoundException('InventoryBatch', batchId);
-
+    const { variant, batch, warehouseStockBefore } = await lockBatchWithVariantInTx(em, batchId);
     const plan = evaluateBatchStatusTransition({
       currentStatus: batch.status,
       targetStatus: dto.status,
@@ -206,10 +222,14 @@ export class InventoryStockService {
       currentVariantStock: variant.currentStock,
       expirationDate: batch.expirationDate,
     });
+    const whStockAfter = roundQuantity(
+      Math.max(0, warehouseStockBefore + roundQuantity(plan.stockAfter - plan.stockBefore)),
+    );
+
     batch.status = plan.nextBatchStatus;
     batch.availableQuantity = plan.nextBatchAvailableQuantity;
     variant.currentStock = plan.stockAfter;
-    await batchRepo.save(batch);
+    await em.getRepository(InventoryBatch).save(batch);
     await em.getRepository(InventoryProductVariant).save(variant);
 
     if (plan.movementQuantity > 0) {
@@ -218,8 +238,11 @@ export class InventoryStockService {
         buildBatchStatusMovementPayload({
           variantId: variant.id,
           batchId: batch.id,
+          warehouseId: batch.warehouseId,
           batchUnitCost: batch.unitCost,
           plan,
+          stockBefore: warehouseStockBefore,
+          stockAfter: whStockAfter,
           reason: dto.reason,
           userId,
         }),
@@ -235,26 +258,20 @@ export class InventoryStockService {
     userId?: string,
   ): Promise<InventoryBatch> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
-    const batchRepo = em.getRepository(InventoryBatch);
-    const meta = await batchRepo.findOne({ where: { id: batchId }, select: ['id', 'variantId'] });
-    if (!meta) throw new EntityNotFoundException('InventoryBatch', batchId);
-
-    const variant = await lockVariantOrThrow(em, meta.variantId);
-    const batch = await batchRepo.findOne({
-      where: { id: batchId },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!batch) throw new EntityNotFoundException('InventoryBatch', batchId);
-
-    const stockBefore = roundQuantity(Number(variant.currentStock));
-    const plan = computeBatchQuantityEditPlan(batch, stockBefore, dto.newAvailableQuantity);
+    const { variant, batch, warehouseStockBefore } = await lockBatchWithVariantInTx(em, batchId);
+    const plan = computeBatchQuantityEditPlan(
+      batch,
+      roundQuantity(Number(variant.currentStock)),
+      dto.newAvailableQuantity,
+    );
     if (!plan.changed) return batch;
 
+    const whStockAfter = roundQuantity(Math.max(0, warehouseStockBefore + plan.delta));
     batch.availableQuantity = plan.targetQty;
     batch.initialQuantity = plan.newInitialQuantity;
     batch.status = plan.newStatus;
     variant.currentStock = plan.newVariantStock;
-    await batchRepo.save(batch);
+    await em.getRepository(InventoryBatch).save(batch);
     await em.getRepository(InventoryProductVariant).save(variant);
 
     await saveInventoryMovement(
@@ -262,9 +279,11 @@ export class InventoryStockService {
       buildBatchQuantityEditMovementPayload({
         variantId: variant.id,
         batchId: batch.id,
+        warehouseId: batch.warehouseId,
         batchNumber: batch.batchNumber,
         unitCost: batch.unitCost,
-        stockBefore,
+        stockBefore: warehouseStockBefore,
+        stockAfter: whStockAfter,
         plan,
         reason: dto.reason,
         userId,

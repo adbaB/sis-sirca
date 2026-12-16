@@ -54,6 +54,12 @@ export class InventoryConsolidatedQueryDto {
   @IsUUID('4', { message: 'categoryId debe ser un UUID v4 válido.' })
   readonly categoryId?: string;
 
+  /** Filtro opcional por almacén específico. */
+  @IsOptional()
+  @Transform(trimToUndefined)
+  @IsUUID('4', { message: 'warehouseId debe ser un UUID v4 válido.' })
+  readonly warehouseId?: string;
+
   /** Filtro opcional para enfocar alertas de stock o vencimiento. */
   @IsOptional()
   @Transform(trimToUndefined)

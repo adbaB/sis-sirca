@@ -38,6 +38,10 @@ import {
   saveInventoryMovement,
 } from '../helpers/inventory-stock-tx.helper';
 import {
+  computeVariantWarehouseStockInTx,
+  resolveWarehouseInTx,
+} from '../helpers/inventory-warehouse-tx.helper';
+import {
   InventoryAdjustmentsQueryService,
   type PaginatedInventoryAdjustments,
 } from './inventory-adjustments-query.service';
@@ -59,6 +63,7 @@ export class InventoryAdjustmentsService {
     userId: string,
   ): Promise<InventoryAdjustmentDocument> {
     const em = resolveQueryRunner(undefined, this.dataSource).manager;
+    const warehouse = await resolveWarehouseInTx(em, dto.warehouseId);
     const variantMap = await lockVariantsInOrder(
       em,
       dto.items.map((i) => i.variantId),
@@ -76,7 +81,13 @@ export class InventoryAdjustmentsService {
 
     const doc = await docTxRepo.save(
       docTxRepo.create(
-        buildAdjustmentDocPayload(docNum, dto.reasonCategory, dto.reasonNotes, userId),
+        buildAdjustmentDocPayload(
+          docNum,
+          warehouse.id,
+          dto.reasonCategory,
+          dto.reasonNotes,
+          userId,
+        ),
       ),
     );
 
@@ -84,9 +95,14 @@ export class InventoryAdjustmentsService {
     for (let idx = 0; idx < dto.items.length; idx += 1) {
       const lineDto = dto.items[idx];
       const variant = variantMap.get(lineDto.variantId)!;
+      const theoreticalInWarehouse = await computeVariantWarehouseStockInTx(
+        em,
+        variant.id,
+        warehouse.id,
+      );
       const metrics = computeAdjustmentLineMetrics({
         direction: lineDto.direction,
-        theoreticalStock: Number(variant.currentStock),
+        theoreticalStock: theoreticalInWarehouse,
         physicalStock: lineDto.physicalStock,
         explicitUnitCost: lineDto.unitCost,
         fallbackUnitCost: Number(variant.unitCost ?? 0),
@@ -152,11 +168,13 @@ export class InventoryAdjustmentsService {
           variant.id,
           lineDto.batchId,
           metrics.deltaQuantity,
+          doc.warehouseId,
         )
       : await batchRepo.save(
           batchRepo.create(
             buildAdjustmentBatchPayload(
               variant.id,
+              doc.warehouseId,
               doc.documentNumber,
               lineIndex,
               lineDto,
@@ -165,7 +183,8 @@ export class InventoryAdjustmentsService {
           ),
         );
 
-    variant.currentStock = roundQuantity(metrics.theoreticalStock + metrics.deltaQuantity);
+    const warehouseStockAfter = roundQuantity(metrics.theoreticalStock + metrics.deltaQuantity);
+    variant.currentStock = roundQuantity(Number(variant.currentStock) + metrics.deltaQuantity);
     if (lineDto.unitCost !== undefined && lineDto.unitCost !== null && metrics.unitCost > 0) {
       variant.unitCost = metrics.unitCost;
     }
@@ -176,8 +195,9 @@ export class InventoryAdjustmentsService {
       buildAdjustmentEntryMovementPayload({
         variantId: variant.id,
         batchId: targetBatch.id,
+        warehouseId: doc.warehouseId,
         metrics,
-        stockAfter: variant.currentStock,
+        stockAfter: warehouseStockAfter,
         documentNumber: doc.documentNumber,
         globalNotes,
         lineNotes: lineDto.notes,
@@ -216,6 +236,7 @@ export class InventoryAdjustmentsService {
     );
     const deduction = await this.stockService.deductStockFefoWithinTransaction(em, {
       variantId: variant.id,
+      warehouseId: doc.warehouseId,
       batchId: lineDto.batchId,
       quantity: metrics.deltaQuantity,
       movementType: InventoryMovementType.EXIT_ADJUSTMENT,

@@ -45,10 +45,15 @@ export async function loadTargetBatchesForExit(
   batchRepository: Repository<InventoryBatch>,
   variantId: string,
   batchId?: string,
+  warehouseId?: string,
 ): Promise<InventoryBatch[]> {
   if (!batchId) {
     return batchRepository.find({
-      where: { variantId, status: InventoryBatchStatus.ACTIVE },
+      where: {
+        variantId,
+        status: InventoryBatchStatus.ACTIVE,
+        ...(warehouseId ? { warehouseId } : {}),
+      },
       lock: { mode: 'pessimistic_write' },
     });
   }
@@ -58,6 +63,11 @@ export async function loadTargetBatchesForExit(
   });
   if (!single) {
     throw new EntityNotFoundException('InventoryBatch', batchId);
+  }
+  if (warehouseId && single.warehouseId !== warehouseId) {
+    throw new InvalidDomainOperationException(
+      `El lote "${single.batchNumber}" no pertenece al almacén seleccionado.`,
+    );
   }
   if (single.status !== InventoryBatchStatus.ACTIVE) {
     throw new InvalidDomainOperationException(
@@ -80,11 +90,18 @@ export async function applyExitAllocationsInTx(
   variant: InventoryProductVariant,
   batches: readonly InventoryBatch[],
   allocations: readonly FefoBatchAllocation[],
-  params: DeductStockFefoParams,
+  params: DeductStockFefoParams & {
+    readonly warehouseId: string;
+    readonly warehouseStockBefore?: number;
+  },
 ): Promise<InventoryMovement[]> {
   const batchRepo = em.getRepository(InventoryBatch);
   const batchById = new Map(batches.map((b) => [b.id, b]));
-  let runningStock = roundQuantity(Number(variant.currentStock));
+  let runningGlobalStock = roundQuantity(Number(variant.currentStock));
+  let runningWarehouseStock = roundQuantity(
+    params.warehouseStockBefore ??
+      batches.reduce((sum, b) => sum + Number(b.availableQuantity || 0), 0),
+  );
   const movements: InventoryMovement[] = [];
 
   for (const allocation of allocations) {
@@ -94,14 +111,18 @@ export async function applyExitAllocationsInTx(
     if (allocation.remainingInBatch <= 0) batch.status = InventoryBatchStatus.DEPLETED;
     await batchRepo.save(batch);
 
-    const stockBefore = runningStock;
-    runningStock = roundQuantity(runningStock - allocation.deductQuantity);
+    const stockBefore = runningWarehouseStock;
+    runningWarehouseStock = roundQuantity(
+      Math.max(0, runningWarehouseStock - allocation.deductQuantity),
+    );
+    runningGlobalStock = roundQuantity(Math.max(0, runningGlobalStock - allocation.deductQuantity));
     const payload = buildExitMovementPayload({
       variantId: variant.id,
       batchId: batch.id,
+      warehouseId: params.warehouseId,
       allocation,
       stockBefore,
-      stockAfter: runningStock,
+      stockAfter: runningWarehouseStock,
       movementType: params.movementType,
       eventualityId: params.eventualityId,
       reasonOrNotes: params.reasonOrNotes,
@@ -110,7 +131,7 @@ export async function applyExitAllocationsInTx(
     movements.push(await saveInventoryMovement(em, payload));
   }
 
-  variant.currentStock = runningStock;
+  variant.currentStock = runningGlobalStock;
   await em.getRepository(InventoryProductVariant).save(variant);
   return movements;
 }
@@ -120,6 +141,7 @@ export async function incrementBatchForPositiveAdjustment(
   variantId: string,
   batchId: string,
   deltaQuantity: number,
+  warehouseId?: string,
 ): Promise<InventoryBatch> {
   const batchRepo = em.getRepository(InventoryBatch);
   const existing = await batchRepo.findOne({
@@ -128,6 +150,11 @@ export async function incrementBatchForPositiveAdjustment(
   });
   if (!existing) {
     throw new EntityNotFoundException('InventoryBatch', batchId);
+  }
+  if (warehouseId && existing.warehouseId !== warehouseId) {
+    throw new InvalidDomainOperationException(
+      `El lote "${existing.batchNumber}" no pertenece al almacén seleccionado para el ajuste.`,
+    );
   }
   if (
     existing.status === InventoryBatchStatus.EXPIRED ||

@@ -189,6 +189,7 @@ export function buildConsolidatedStockAndAlerts(
         allBatchAlerts.push({
           batchId: batch.id,
           variantId: v.id,
+          warehouseName: batch.warehouseName || '-',
           sku: v.sku,
           productName: v.productName,
           batchNumber: batch.batchNumber,

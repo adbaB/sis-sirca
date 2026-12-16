@@ -10,6 +10,8 @@ import {
 import { InventoryMovement } from '../../inventory/entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
 import { InventoryProductType } from '../../inventory/entities/inventory-product.entity';
+import { InventoryWarehouse } from '../../inventory/entities/inventory-warehouse.entity';
+import { roundQuantity } from '../../inventory/helpers/inventory-domain.helper';
 import { PdfService } from '../../pdf/services/pdf.service';
 import { InventoryConsolidatedQueryDto } from '../dto/inventory-consolidated-query.dto';
 import {
@@ -34,6 +36,8 @@ export class InventoryConsolidatedReportService {
     private readonly batchRepo: Repository<InventoryBatch>,
     @InjectRepository(InventoryMovement)
     private readonly movementRepo: Repository<InventoryMovement>,
+    @InjectRepository(InventoryWarehouse)
+    private readonly warehouseRepo: Repository<InventoryWarehouse>,
     private readonly pdfService: PdfService,
   ) {}
 
@@ -97,20 +101,28 @@ export class InventoryConsolidatedReportService {
     }));
   }
 
-  private async fetchBatches(variantIds: readonly string[]): Promise<ConsolidatedBatchInput[]> {
+  private async fetchBatches(
+    variantIds: readonly string[],
+    warehouseId?: string,
+  ): Promise<ConsolidatedBatchInput[]> {
     if (variantIds.length === 0) return [];
-    const batches = await this.batchRepo
+    const qb = this.batchRepo
       .createQueryBuilder('b')
+      .leftJoinAndSelect('b.warehouse', 'warehouse')
       .where('b.variantId IN (:...variantIds)', { variantIds })
       .andWhere('(b.availableQuantity > 0 OR b.status IN (:...alertStatuses))', {
         alertStatuses: [InventoryBatchStatus.EXPIRED, InventoryBatchStatus.QUARANTINE],
-      })
-      .orderBy('b.expirationDate', 'ASC')
-      .getMany();
+      });
+    if (warehouseId) {
+      qb.andWhere('b.warehouseId = :warehouseId', { warehouseId });
+    }
+    const batches = await qb.orderBy('b.expirationDate', 'ASC').getMany();
 
     return batches.map((b) => ({
       id: b.id,
       variantId: b.variantId,
+      warehouseId: b.warehouseId,
+      warehouseName: b.warehouse?.name ?? null,
       batchNumber: b.batchNumber,
       commercialBrand: b.commercialBrand,
       expirationDate: b.expirationDate,
@@ -130,10 +142,13 @@ export class InventoryConsolidatedReportService {
       .innerJoinAndSelect('m.variant', 'v')
       .innerJoinAndSelect('v.product', 'product')
       .leftJoinAndSelect('m.batch', 'batch')
+      .leftJoinAndSelect('m.warehouse', 'warehouse')
       .where('m.createdAt >= :startOfDay AND m.createdAt <= :endOfDay', { startOfDay, endOfDay })
       .andWhere('v.deletedAt IS NULL')
       .andWhere('product.deletedAt IS NULL');
 
+    if (query.warehouseId)
+      qb.andWhere('m.warehouseId = :warehouseId', { warehouseId: query.warehouseId });
     if (query.productType)
       qb.andWhere('product.productType = :productType', { productType: query.productType });
     if (query.categoryId)
@@ -143,6 +158,7 @@ export class InventoryConsolidatedReportService {
     return movs.map((m) => ({
       id: m.id,
       movementType: m.movementType,
+      warehouseName: m.warehouse?.name ?? null,
       sku: m.variant?.sku ?? 'N/A',
       productName: m.variant?.product?.name ?? 'N/A',
       batchNumber: m.batch?.batchNumber ?? null,
@@ -160,9 +176,29 @@ export class InventoryConsolidatedReportService {
       query.startDate,
       query.endDate,
     );
+    const warehouse = query.warehouseId
+      ? await this.warehouseRepo.findOne({ where: { id: query.warehouseId } })
+      : null;
+    if (query.warehouseId && !warehouse) {
+      throw new BadRequestException('El almacén seleccionado para el reporte no existe.');
+    }
+
     const todayIso = getCaracasNow().toFormat('yyyy-MM-dd');
-    const variants = await this.fetchVariants(query);
-    const batches = await this.fetchBatches(variants.map((v) => v.id));
+    const rawVariants = await this.fetchVariants(query);
+    const batches = await this.fetchBatches(
+      rawVariants.map((v) => v.id),
+      query.warehouseId,
+    );
+    const variants = query.warehouseId
+      ? rawVariants.map((v) => {
+          const whStock = roundQuantity(
+            batches
+              .filter((b) => b.variantId === v.id && b.status === InventoryBatchStatus.ACTIVE)
+              .reduce((sum, b) => sum + b.availableQuantity, 0),
+          );
+          return { ...v, currentStock: whStock };
+        })
+      : rawVariants;
     const movements = await this.fetchMovements(query, startOfDay, endOfDay);
 
     const stockAndAlerts = buildConsolidatedStockAndAlerts(variants, batches, todayIso, {
@@ -174,6 +210,7 @@ export class InventoryConsolidatedReportService {
     const filterParts = [
       `Kardex: ${formatDateES(startDt, 'dd/MM/yyyy')} al ${formatDateES(endDt, 'dd/MM/yyyy')}`,
     ];
+    if (warehouse) filterParts.push(`Almacén: ${warehouse.name}`);
     if (query.productType) filterParts.push(`Tipo: ${query.productType}`);
     if (query.alertFilter && query.alertFilter !== 'ALL')
       filterParts.push(`Alertas: ${query.alertFilter}`);

@@ -26,6 +26,7 @@ export async function findMatchingBatchInTx(
   em: EntityManager,
   variantId: string,
   batchNumber: string,
+  warehouseId?: string,
 ): Promise<InventoryBatch | null> {
   const normalized = batchNumber.trim();
   if (!normalized) return null;
@@ -35,12 +36,15 @@ export async function findMatchingBatchInTx(
     return null;
   }
 
-  return batchRepo
+  const qb = batchRepo
     .createQueryBuilder('b')
     .setLock('pessimistic_write')
     .where('b.variantId = :variantId', { variantId })
-    .andWhere('UPPER(TRIM(b.batchNumber)) = UPPER(:batchNumber)', { batchNumber: normalized })
-    .getOne();
+    .andWhere('UPPER(TRIM(b.batchNumber)) = UPPER(:batchNumber)', { batchNumber: normalized });
+  if (warehouseId) {
+    qb.andWhere('b.warehouseId = :warehouseId', { warehouseId });
+  }
+  return qb.getOne();
 }
 
 /**
@@ -156,9 +160,11 @@ export function computeBatchQuantityEditPlan(
 export function buildBatchQuantityEditMovementPayload(params: {
   readonly variantId: string;
   readonly batchId: string;
+  readonly warehouseId: string;
   readonly batchNumber: string;
   readonly unitCost: number;
   readonly stockBefore: number;
+  readonly stockAfter: number;
   readonly plan: BatchQuantityEditPlan;
   readonly reason: string;
   readonly userId?: string;
@@ -166,10 +172,11 @@ export function buildBatchQuantityEditMovementPayload(params: {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
+    warehouseId: params.warehouseId,
     movementType: params.plan.movementType,
     quantity: params.plan.absDelta,
     stockBefore: params.stockBefore,
-    stockAfter: params.plan.newVariantStock,
+    stockAfter: params.stockAfter,
     unitCost: Number(params.unitCost),
     performedByUserId: params.userId ?? null,
     reasonOrNotes: `Edición directa lote #${params.batchNumber} (${params.plan.oldQty} -> ${params.plan.targetQty}): ${params.reason}`,

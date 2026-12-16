@@ -12,6 +12,7 @@ import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
 import { InventoryBatch } from '../inventory/entities/inventory-batch.entity';
 import { InventoryMovement } from '../inventory/entities/inventory-movement.entity';
 import { InventoryProductVariant } from '../inventory/entities/inventory-product-variant.entity';
+import { InventoryWarehouse } from '../inventory/entities/inventory-warehouse.entity';
 import { PdfModule } from '../pdf/pdf.module';
 import { AdvisorPaymentsService } from './advisor-payments.service';
 import { AffiliationsReportService } from './affiliations-report.service';
@@ -38,6 +39,7 @@ import { SipCommissionsService } from './sip-commissions.service';
       InventoryProductVariant,
       InventoryBatch,
       InventoryMovement,
+      InventoryWarehouse,
     ]),
     PdfModule,
     ExchangeRateModule,

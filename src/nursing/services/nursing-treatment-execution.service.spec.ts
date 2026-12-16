@@ -21,6 +21,7 @@ import {
   InventoryProductType,
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
+import { InventoryWarehouse } from '../../inventory/entities/inventory-warehouse.entity';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
 import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
@@ -46,6 +47,28 @@ describe('NursingTreatmentExecutionService', () => {
 
   beforeEach(() => {
     repos = new Map();
+    repos.set(InventoryWarehouse, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-enfermeria',
+        code: 'ALM-ENFERMERIA',
+        name: 'Almacén de Enfermería',
+        isDefault: false,
+        allowsDispatch: false,
+        allowsTreatmentApplication: true,
+        isActive: true,
+      }),
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'wh-enfermeria',
+          code: 'ALM-ENFERMERIA',
+          name: 'Almacén de Enfermería',
+          isDefault: false,
+          allowsDispatch: false,
+          allowsTreatmentApplication: true,
+          isActive: true,
+        },
+      ]),
+    });
     const getRepo = (entity: unknown) => {
       if (!repos.has(entity)) {
         repos.set(entity, {
@@ -519,6 +542,7 @@ describe('NursingTreatmentExecutionService', () => {
     );
 
     expect(res.status).toBe(TreatmentApplicationOrderStatus.APPLIED);
+    expect(res.warehouseId).toBe('wh-enfermeria');
     expect(mockStaffDispensationService.recordDispensation).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -530,5 +554,51 @@ describe('NursingTreatmentExecutionService', () => {
         createdByUserId: 'nurse-1',
       }),
     );
+  });
+
+  it('rechaza executeOrder si el almacén tiene allowsTreatmentApplication=false', async () => {
+    repos.set(TreatmentApplicationOrder, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'ord-1',
+        orderNumber: 'ORD-1',
+        eventualityId: 'evt-1',
+        status: TreatmentApplicationOrderStatus.IN_PROGRESS,
+      }),
+    });
+    repos.set(TreatmentApplicationOrderItem, {
+      find: vi
+        .fn()
+        .mockResolvedValue([{ id: 'oi-1', medicationName: 'Diclofenac', quantityOrdered: 1 }]),
+    });
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-1',
+        status: EventualityStatus.CLINIC_PROCESS,
+        appliedFactor: 2.0,
+      }),
+    });
+    repos.set(InventoryWarehouse, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-principal',
+        code: 'ALM-PRINCIPAL',
+        name: 'Almacén Principal',
+        isDefault: true,
+        allowsDispatch: true,
+        allowsTreatmentApplication: false,
+        isActive: true,
+      }),
+    });
+
+    await expect(
+      service.executeOrder(
+        'ord-1',
+        {
+          warehouseId: 'wh-principal',
+          appliedItems: [{ orderItemId: 'oi-1', isApplied: true, quantityApplied: 1 }],
+          materials: [],
+        },
+        'nurse-1',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
   });
 });

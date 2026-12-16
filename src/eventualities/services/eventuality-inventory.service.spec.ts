@@ -18,6 +18,7 @@ import {
   InventoryProductType,
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
+import { InventoryWarehouse } from '../../inventory/entities/inventory-warehouse.entity';
 import { InventoryStockService } from '../../inventory/services/inventory-stock.service';
 import { StaffDispensationService } from '../../inventory/services/staff-dispensation.service';
 import { SystemSettingsService } from '../../system-settings/system-settings.service';
@@ -40,6 +41,28 @@ describe('EventualityInventoryService', () => {
 
   beforeEach(() => {
     repos = new Map();
+    repos.set(InventoryWarehouse, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-principal',
+        code: 'ALM-PRINCIPAL',
+        name: 'Almacén Principal',
+        isDefault: true,
+        allowsDispatch: true,
+        allowsTreatmentApplication: false,
+        isActive: true,
+      }),
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'wh-principal',
+          code: 'ALM-PRINCIPAL',
+          name: 'Almacén Principal',
+          isDefault: true,
+          allowsDispatch: true,
+          allowsTreatmentApplication: false,
+          isActive: true,
+        },
+      ]),
+    });
     const getRepo = (entity: unknown) => {
       if (!repos.has(entity)) {
         repos.set(entity, {
@@ -254,8 +277,12 @@ describe('EventualityInventoryService', () => {
       findOne: vi.fn().mockResolvedValue({ id: 'prod-1', isCoveredByPolicy: true }),
     });
     repos.set(InventoryBatch, {
-      findOne: vi.fn().mockResolvedValue(batch),
-      save: vi.fn(async (d) => d),
+      find: vi.fn().mockResolvedValue([]),
+      findOne: vi.fn().mockResolvedValue({ ...batch, warehouseId: 'wh-principal' }),
+      save: vi.fn(async (d) => {
+        Object.assign(batch, d);
+        return batch;
+      }),
     });
 
     vi.mocked(mockCoveragePeriodService.updateLockedCoverageWithCap!).mockResolvedValue({
@@ -336,8 +363,12 @@ describe('EventualityInventoryService', () => {
       findOne: vi.fn().mockResolvedValue({ id: 'prod-1', isCoveredByPolicy: true }),
     });
     repos.set(InventoryBatch, {
+      find: vi
+        .fn()
+        .mockResolvedValue([{ id: 'batch-1', availableQuantity: 5, warehouseId: 'wh-principal' }]),
       findOne: vi.fn().mockResolvedValue({
         id: 'batch-1',
+        warehouseId: 'wh-principal',
         availableQuantity: 5,
         status: InventoryBatchStatus.ACTIVE,
       }),
@@ -480,5 +511,33 @@ describe('EventualityInventoryService', () => {
         createdByUserId: 'user-1',
       }),
     );
+  });
+
+  it('rechaza dispatchFromInventory si el almacén seleccionado tiene allowsDispatch=false', async () => {
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'evt-1',
+        status: EventualityStatus.CLINIC_PROCESS,
+      }),
+    });
+    repos.set(InventoryWarehouse, {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-enfermeria',
+        code: 'ALM-ENFERMERIA',
+        name: 'Almacén de Enfermería',
+        isDefault: false,
+        allowsDispatch: false,
+        allowsTreatmentApplication: true,
+        isActive: true,
+      }),
+    });
+
+    await expect(
+      service.dispatchFromInventory(
+        'evt-1',
+        { warehouseId: 'wh-enfermeria', items: [{ variantId: 'var-1', quantity: 1 }] },
+        'user-1',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
   });
 });

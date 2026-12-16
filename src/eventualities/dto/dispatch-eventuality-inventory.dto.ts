@@ -50,6 +50,12 @@ export class DispatchEventualityInventoryItemDto {
  * Payload para despachar medicamentos o materiales desde el inventario SIRCA hacia una eventualidad.
  */
 export class DispatchEventualityInventoryDto {
+  /** Almacén origen del despacho (debe tener allowsDispatch=true). */
+  @IsOptional()
+  @Transform(({ value }) => trimOptionalString(value))
+  @IsUUID('4', { message: 'El ID del almacén debe ser un UUID válido.' })
+  readonly warehouseId?: string;
+
   @IsArray()
   @ArrayMinSize(1, { message: 'Debe incluir al menos un insumo o medicamento para despachar.' })
   @ValidateNested({ each: true })

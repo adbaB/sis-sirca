@@ -14,6 +14,12 @@ import {
   type StockAlertLevel,
 } from './inventory-search.helper';
 import { computeVariantUsageMetrics } from './inventory-usage.helper';
+import type { WarehouseCapabilityShape } from './inventory-warehouse.helper';
+import {
+  computeVariantStockForWarehouses,
+  computeWarehouseStockBreakdown,
+  type WarehouseStockSummary,
+} from './inventory-warehouse-stock.helper';
 
 export interface AvailableInventoryVariantDto {
   readonly id: string;
@@ -45,16 +51,34 @@ export interface AvailableInventoryVariantDto {
   readonly hasExpiringSoonBatch: boolean;
   readonly expirationStatus: ExpirationClassification;
   readonly activeIngredients: string[];
+  readonly warehouseStocks?: WarehouseStockSummary[];
+}
+
+export interface AvailableVariantScopeOptions {
+  readonly allowedWarehouseIds?: ReadonlySet<string>;
+  readonly warehouses?: readonly WarehouseCapabilityShape[];
+}
+
+function resolveScopedStock(
+  v: InventoryProductVariant,
+  allowedWarehouseIds?: ReadonlySet<string>,
+): number {
+  if (!allowedWarehouseIds) {
+    return roundQuantity(Number(v.currentStock));
+  }
+  return computeVariantStockForWarehouses(v.batches ?? [], allowedWarehouseIds);
 }
 
 export function matchesAvailableVariantFilter(
   v: InventoryProductVariant,
   query: QueryAvailableVariantsDto,
   token: string,
+  options?: AvailableVariantScopeOptions,
 ): boolean {
   if (!v.product || !v.product.isActive) return false;
   if (query.productType && v.product.productType !== query.productType) return false;
-  if (!query.includeOutOfStock && roundQuantity(Number(v.currentStock)) <= 0) return false;
+  const effectiveStock = resolveScopedStock(v, options?.allowedWarehouseIds);
+  if (!query.includeOutOfStock && effectiveStock <= 0) return false;
   if (!token) return true;
 
   const fields = [
@@ -70,9 +94,18 @@ export function matchesAvailableVariantFilter(
   return fields.some((field) => field && normalizeSearchToken(field).includes(token));
 }
 
-export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableInventoryVariantDto {
+export function mapToAvailableVariantDto(
+  v: InventoryProductVariant,
+  options?: AvailableVariantScopeOptions,
+): AvailableInventoryVariantDto {
+  const allowedIds = options?.allowedWarehouseIds;
   const activeBatches = (v.batches ?? [])
-    .filter((b) => b.status === InventoryBatchStatus.ACTIVE && Number(b.availableQuantity) > 0)
+    .filter(
+      (b) =>
+        b.status === InventoryBatchStatus.ACTIVE &&
+        Number(b.availableQuantity) > 0 &&
+        (!allowedIds || allowedIds.has(b.warehouseId)),
+    )
     .map((b) => ({
       date: normalizeDateOnly(b.expirationDate),
       status: classifyExpirationStatus(b.expirationDate),
@@ -84,7 +117,7 @@ export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableI
   const nearestExpirationDate = dated[0] ?? null;
   const expirationStatus = classifyExpirationStatus(nearestExpirationDate);
   const hasExpiringSoonBatch = activeBatches.some((b) => b.status === 'EXPIRING_SOON');
-  const currentStock = roundQuantity(Number(v.currentStock));
+  const currentStock = resolveScopedStock(v, allowedIds);
   const usageMetrics = computeVariantUsageMetrics({
     isMeasurable: v.isMeasurable,
     contentPerUnit: v.contentPerUnit,
@@ -92,6 +125,12 @@ export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableI
     defaultUsageQuantity: v.defaultUsageQuantity,
     currentStock,
   });
+
+  const scopedWarehouses = options?.warehouses
+    ? allowedIds
+      ? options.warehouses.filter((w) => allowedIds.has(w.id))
+      : options.warehouses
+    : undefined;
 
   return {
     id: v.id,
@@ -121,11 +160,14 @@ export function mapToAvailableVariantDto(v: InventoryProductVariant): AvailableI
     minStock: roundQuantity(Number(v.minStock)),
     unitCost: Number(v.unitCost),
     salePrice: v.salePrice !== null && v.salePrice !== undefined ? Number(v.salePrice) : null,
-    stockStatus: getVariantStockAlert(v.currentStock, v.minStock),
+    stockStatus: getVariantStockAlert(currentStock, v.minStock),
     nearestExpirationDate,
     expiringSoon: expirationStatus === 'EXPIRING_SOON' || hasExpiringSoonBatch,
     hasExpiringSoonBatch,
     expirationStatus,
     activeIngredients: v.product?.activeIngredients ?? [],
+    ...(scopedWarehouses
+      ? { warehouseStocks: computeWarehouseStockBreakdown(v.batches ?? [], scopedWarehouses) }
+      : {}),
   };
 }

@@ -12,6 +12,7 @@ import { type NormalizedVariantUsageConfig } from './inventory-usage.helper';
 
 export interface DeductStockFefoParams {
   readonly variantId: string;
+  readonly warehouseId?: string;
   readonly quantity: number;
   readonly movementType: InventoryMovementType;
   readonly reasonOrNotes: string;
@@ -44,9 +45,11 @@ export function buildBatchCreationPayload(
   variantId: string,
   dto: RegisterBatchEntryDto,
   conversion: BoxConversionResult,
+  warehouseId: string,
 ) {
   return {
     variantId,
+    warehouseId,
     batchNumber: dto.batchNumber,
     commercialBrand: dto.commercialBrand ?? null,
     manufacturer: dto.manufacturer ?? null,
@@ -63,6 +66,8 @@ export function buildBatchCreationPayload(
 export interface EntryMovementParams {
   readonly variantId: string;
   readonly batchId: string;
+  readonly warehouseId: string;
+  readonly transferId?: string | null;
   readonly movementType: InventoryMovementType;
   readonly conversion: BoxConversionResult;
   readonly stockBefore: number;
@@ -75,6 +80,8 @@ export function buildEntryMovementPayload(params: EntryMovementParams) {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
+    warehouseId: params.warehouseId,
+    transferId: params.transferId ?? null,
     movementType: params.movementType,
     quantity: params.conversion.totalUnits,
     stockBefore: params.stockBefore,
@@ -88,6 +95,8 @@ export function buildEntryMovementPayload(params: EntryMovementParams) {
 export interface ExitMovementParams {
   readonly variantId: string;
   readonly batchId: string;
+  readonly warehouseId: string;
+  readonly transferId?: string | null;
   readonly allocation: FefoBatchAllocation;
   readonly stockBefore: number;
   readonly stockAfter: number;
@@ -101,6 +110,8 @@ export function buildExitMovementPayload(params: ExitMovementParams) {
   return {
     variantId: params.variantId,
     batchId: params.batchId,
+    warehouseId: params.warehouseId,
+    transferId: params.transferId ?? null,
     movementType: params.movementType,
     quantity: params.allocation.deductQuantity,
     stockBefore: params.stockBefore,
@@ -175,6 +186,7 @@ export function buildInitialBatchEntryDtos(
     .filter((batch) => (batch.quantity ?? 0) > 0 || (batch.boxesCount ?? 0) > 0)
     .map((batch) => ({
       variantId,
+      warehouseId: batch.warehouseId,
       batchNumber: batch.batchNumber,
       commercialBrand: batch.commercialBrand,
       manufacturer: batch.manufacturer,

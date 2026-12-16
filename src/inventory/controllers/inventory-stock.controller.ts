@@ -21,8 +21,11 @@ export class InventoryStockController {
 
   @Get('batches')
   @RequirePermissions('read:inventory', 'read:plans', 'attend:aps', 'create:eventualities')
-  findBatches(@Query('variantId', new ParseUUIDPipe({ optional: true })) variantId?: string) {
-    return this.stockQueryService.findBatches(variantId);
+  findBatches(
+    @Query('variantId', new ParseUUIDPipe({ optional: true })) variantId?: string,
+    @Query('warehouseId', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
+  ) {
+    return this.stockQueryService.findBatches(variantId, warehouseId);
   }
 
   @Patch('batches/:id/status')
@@ -72,13 +75,18 @@ export class InventoryStockController {
   @Get('variants/available')
   @RequirePermissions(
     'read:inventory',
+    'transfer:inventory',
+    'read:plans',
     'attend:aps',
     'attend:consultations',
     'create:eventualities',
     'read:nursing',
     'apply:treatments',
   )
-  findAvailableVariants(@Query() query: QueryAvailableVariantsDto) {
-    return this.stockQueryService.findAvailableVariants(query);
+  findAvailableVariants(
+    @Query() query: QueryAvailableVariantsDto,
+    @CurrentUser() user?: JwtPayload,
+  ) {
+    return this.stockQueryService.findAvailableVariants(query, user);
   }
 }

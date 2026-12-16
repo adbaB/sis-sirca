@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Comprobante de Transferencia - {{ transferNumber }}</title>
+  <style>
+    :root {
+      --primary: #065f46;
+      --primary-dark: #022c22;
+      --primary-light: #ecfdf5;
+      --text-dark: #111827;
+      --text-muted: #4b5563;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: var(--text-dark);
+      background: #ffffff;
+      padding: 16px;
+      font-size: 11px;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 2.5px solid var(--primary);
+      padding-bottom: 12px;
+      margin-bottom: 16px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand img { height: 40px; max-width: 130px; object-fit: contain; }
+    .brand h1 { font-size: 14px; font-weight: 800; color: var(--primary-dark); text-transform: uppercase; }
+    .brand p { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+    .badge-box { text-align: right; }
+    .doc-badge {
+      display: inline-block;
+      background: var(--primary-light);
+      border: 1px solid #a7f3d0;
+      color: var(--primary);
+      font-size: 12px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: 5px;
+    }
+    .doc-date { font-size: 9.5px; color: var(--text-muted); margin-top: 4px; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+    }
+    .meta-label { font-size: 9px; text-transform: uppercase; color: var(--text-muted); font-weight: 700; display: block; }
+    .meta-value { font-size: 11px; font-weight: 600; color: var(--text-dark); margin-top: 2px; display: block; }
+    .notes-box {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      margin-bottom: 14px;
+      background: #ffffff;
+    }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th {
+      background: var(--primary-dark);
+      color: #ffffff;
+      font-size: 9.5px;
+      text-transform: uppercase;
+      padding: 7px 6px;
+      text-align: left;
+    }
+    td {
+      border-bottom: 1px solid var(--border);
+      padding: 7px 6px;
+      vertical-align: top;
+      font-size: 10px;
+    }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-bottom: 24px;
+    }
+    .summary-card {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      background: #f9fafb;
+      text-align: right;
+    }
+    .summary-card .val { font-size: 14px; font-weight: 800; margin-top: 3px; color: var(--primary); }
+    .signatures {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 48px;
+      text-align: center;
+      margin-top: 28px;
+    }
+    .sig-line { border-bottom: 1px solid #9ca3af; height: 42px; margin-bottom: 6px; }
+    .sig-title { font-size: 10.5px; font-weight: 700; }
+    .sig-sub { font-size: 9px; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      {{#if logo}}
+        <img src="{{ logo }}" alt="SIRCA Salud" />
+      {{/if}}
+      <div>
+        <h1>SIRCA Planes de Salud</h1>
+        <p>Comprobante Oficial de Transferencia entre Almacenes</p>
+      </div>
+    </div>
+    <div class="badge-box">
+      <span class="doc-badge">{{ transferNumber }}</span>
+      <p class="doc-date">Fecha: {{ transferDateFormatted }}</p>
+    </div>
+  </header>
+
+  <section class="meta-grid">
+    <div>
+      <span class="meta-label">Almacén Origen</span>
+      <span class="meta-value">{{ sourceWarehouseLabel }}</span>
+    </div>
+    <div>
+      <span class="meta-label">Almacén Destino</span>
+      <span class="meta-value">{{ destinationWarehouseLabel }}</span>
+    </div>
+    <div>
+      <span class="meta-label">Responsable</span>
+      <span class="meta-value">{{ performedByLabel }}</span>
+    </div>
+  </section>
+
+  {{#if notes}}
+  <section class="notes-box">
+    <span class="meta-label">Observaciones de Transferencia</span>
+    <span class="meta-value" style="font-weight: 400;">{{ notes }}</span>
+  </section>
+  {{/if}}
+
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>SKU / Producto</th>
+        <th>Lote</th>
+        <th>Vencimiento</th>
+        <th class="num">Cantidad</th>
+        <th class="num">Costo Unit.</th>
+        <th class="num">Subtotal ($)</th>
+        <th>Notas</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each items}}
+      <tr>
+        <td>{{ index }}</td>
+        <td><strong>{{ sku }}</strong><br />{{ productName }}</td>
+        <td>{{ batchNumber }}</td>
+        <td>{{ expirationFormatted }}</td>
+        <td class="num"><strong>{{ quantityFormatted }}</strong></td>
+        <td class="num">{{ unitCostFormatted }}</td>
+        <td class="num">{{ subtotalFormatted }}</td>
+        <td>{{ notes }}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <section class="summary-grid">
+    <div class="summary-card">
+      <span class="meta-label">Total Unidades Trasladadas</span>
+      <div class="val">{{ totalUnitsFormatted }}</div>
+    </div>
+    <div class="summary-card">
+      <span class="meta-label">Valor Total Trasladado USD</span>
+      <div class="val">{{ totalCostFormatted }}</div>
+    </div>
+  </section>
+
+  <section class="signatures">
+    <div>
+      <div class="sig-line"></div>
+      <div class="sig-title">Entrega (Almacén Origen)</div>
+      <div class="sig-sub">{{ sourceWarehouseLabel }} · {{ performedByLabel }}</div>
+    </div>
+    <div>
+      <div class="sig-line"></div>
+      <div class="sig-title">Recepción (Almacén Destino)</div>
+      <div class="sig-sub">{{ destinationWarehouseLabel }}</div>
+    </div>
+  </section>
+</body>
+</html>

@@ -5,6 +5,23 @@ import { InventoryMovementType } from '../entities/inventory-movement.entity';
 import { InventoryStockService } from './inventory-stock.service';
 import { StaffDispensationService } from './staff-dispensation.service';
 
+const defaultWarehouse = {
+  id: 'wh-principal',
+  code: 'ALM-PRINCIPAL',
+  name: 'Almacén Principal',
+  isDefault: true,
+  allowsDispatch: true,
+  allowsTreatmentApplication: false,
+  isActive: true,
+};
+
+function makeWarehouseTxRepo(warehouse = defaultWarehouse) {
+  return {
+    findOne: vi.fn().mockResolvedValue(warehouse),
+    find: vi.fn().mockResolvedValue([warehouse]),
+  };
+}
+
 describe('InventoryStockService', () => {
   let service: InventoryStockService;
   let mockEm: { getRepository: ReturnType<typeof vi.fn> };
@@ -62,6 +79,9 @@ describe('InventoryStockService', () => {
       save: vi.fn(async (v) => v),
     };
     const batchTxRepo = {
+      find: vi
+        .fn()
+        .mockResolvedValue([{ id: 'b-init', availableQuantity: 10, warehouseId: 'wh-principal' }]),
       create: vi.fn((b) => ({ id: 'batch-new', ...b })),
       save: vi.fn(async (b) => b),
     };
@@ -69,8 +89,10 @@ describe('InventoryStockService', () => {
       create: vi.fn((m) => ({ id: 'mov-1', ...m })),
       save: vi.fn(async (m) => m),
     };
+    const warehouseTxRepo = makeWarehouseTxRepo();
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return warehouseTxRepo;
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -122,6 +144,7 @@ describe('InventoryStockService', () => {
       save: vi.fn(async (v) => v),
     };
     const batchTxRepo = {
+      find: vi.fn().mockResolvedValue([]),
       create: vi.fn((b) => ({ id: 'batch-box', ...b })),
       save: vi.fn(async (b) => b),
     };
@@ -129,8 +152,10 @@ describe('InventoryStockService', () => {
       create: vi.fn((m) => ({ id: 'mov-box', ...m })),
       save: vi.fn(async (m) => m),
     };
+    const warehouseTxRepo = makeWarehouseTxRepo();
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return warehouseTxRepo;
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -178,20 +203,23 @@ describe('InventoryStockService', () => {
       },
     ];
 
+    const scopedBatches = batches.map((b) => ({ ...b, warehouseId: 'wh-principal' }));
     const variantTxRepo = {
       findOne: vi.fn().mockResolvedValue(variant),
       save: vi.fn(async (v) => v),
     };
     const batchTxRepo = {
-      find: vi.fn().mockResolvedValue(batches),
+      find: vi.fn().mockResolvedValue(scopedBatches),
       save: vi.fn(async (b) => b),
     };
     const movementTxRepo = {
       create: vi.fn((m) => m),
       save: vi.fn(async (m) => m),
     };
+    const warehouseTxRepo = makeWarehouseTxRepo();
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return warehouseTxRepo;
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -213,12 +241,16 @@ describe('InventoryStockService', () => {
       lock: { mode: 'pessimistic_write' },
     });
     expect(batchTxRepo.find).toHaveBeenCalledWith({
-      where: { variantId: 'var-1', status: InventoryBatchStatus.ACTIVE },
+      where: {
+        variantId: 'var-1',
+        status: InventoryBatchStatus.ACTIVE,
+        warehouseId: 'wh-principal',
+      },
       lock: { mode: 'pessimistic_write' },
     });
-    expect(batches[1].status).toBe(InventoryBatchStatus.DEPLETED);
-    expect(batches[1].availableQuantity).toBe(0);
-    expect(batches[0].availableQuantity).toBe(7);
+    expect(scopedBatches[1].status).toBe(InventoryBatchStatus.DEPLETED);
+    expect(scopedBatches[1].availableQuantity).toBe(0);
+    expect(scopedBatches[0].availableQuantity).toBe(7);
     expect(variant.currentStock).toBe(7);
     expect(movements[0].stockBefore).toBe(15);
     expect(movements[0].stockAfter).toBe(10);
@@ -236,10 +268,11 @@ describe('InventoryStockService', () => {
     };
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
       if (entity.name === 'InventoryProductVariant') {
         return { findOne: vi.fn().mockResolvedValue(variant) };
       }
-      return { findOne: vi.fn().mockResolvedValue(batch) };
+      return { findOne: vi.fn().mockResolvedValue({ ...batch, warehouseId: 'wh-principal' }) };
     });
 
     await expect(
@@ -258,6 +291,7 @@ describe('InventoryStockService', () => {
     const batch = {
       id: 'b-1',
       variantId: 'var-1',
+      warehouseId: 'wh-principal',
       batchNumber: 'L-01',
       availableQuantity: 8,
       unitCost: 1.5,
@@ -270,6 +304,11 @@ describe('InventoryStockService', () => {
       save: vi.fn(async (v) => v),
     };
     const batchTxRepo = {
+      find: vi
+        .fn()
+        .mockImplementation(async () =>
+          batch.status === InventoryBatchStatus.ACTIVE ? [batch] : [],
+        ),
       findOne: vi.fn().mockResolvedValue(batch),
       save: vi.fn(async (b) => b),
     };
@@ -279,6 +318,7 @@ describe('InventoryStockService', () => {
     };
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -294,10 +334,11 @@ describe('InventoryStockService', () => {
     expect(variant.currentStock).toBe(12);
     expect(movementTxRepo.create).toHaveBeenCalledWith(
       expect.objectContaining({
+        warehouseId: 'wh-principal',
         movementType: InventoryMovementType.QUARANTINE_IN,
         quantity: 8,
-        stockBefore: 20,
-        stockAfter: 12,
+        stockBefore: 8,
+        stockAfter: 0,
       }),
     );
 
@@ -310,10 +351,11 @@ describe('InventoryStockService', () => {
     expect(variant.currentStock).toBe(20);
     expect(movementTxRepo.create).toHaveBeenLastCalledWith(
       expect.objectContaining({
+        warehouseId: 'wh-principal',
         movementType: InventoryMovementType.QUARANTINE_OUT,
         quantity: 8,
-        stockBefore: 12,
-        stockAfter: 20,
+        stockBefore: 0,
+        stockAfter: 8,
       }),
     );
   });
@@ -357,6 +399,7 @@ describe('InventoryStockService', () => {
     };
     const externalEm = {
       getRepository: vi.fn((entity: { name?: string }) => {
+        if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
         if (entity.name === 'InventoryProductVariant') return variantTxRepo;
         if (entity.name === 'InventoryBatch') return batchTxRepo;
         return movementTxRepo;
@@ -385,6 +428,7 @@ describe('InventoryStockService', () => {
     const expiredBatch = {
       id: 'b-expired',
       variantId: 'var-1',
+      warehouseId: 'wh-principal',
       batchNumber: 'L-EXP',
       availableQuantity: 10,
       unitCost: 1.0,
@@ -395,6 +439,7 @@ describe('InventoryStockService', () => {
     const validBatch = {
       id: 'b-valid',
       variantId: 'var-1',
+      warehouseId: 'wh-principal',
       batchNumber: 'L-OK',
       availableQuantity: 5,
       unitCost: 1.2,
@@ -418,6 +463,7 @@ describe('InventoryStockService', () => {
     };
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -452,6 +498,10 @@ describe('InventoryStockService', () => {
       contractPersonId: 'cp-staff',
       eventualityId: null,
     });
+    mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
+      return {};
+    });
 
     await expect(
       service.registerStockExit(
@@ -470,6 +520,7 @@ describe('InventoryStockService', () => {
     const batch = {
       id: 'b-1',
       variantId: 'var-1',
+      warehouseId: 'wh-principal',
       batchNumber: 'L-1',
       availableQuantity: 5,
       unitCost: 1.0,
@@ -487,6 +538,7 @@ describe('InventoryStockService', () => {
       save: vi.fn(async (m) => m),
     };
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo();
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'InventoryBatch') return batchTxRepo;
       return movementTxRepo;
@@ -519,5 +571,34 @@ describe('InventoryStockService', () => {
         createdByUserId: 'user-op',
       }),
     );
+  });
+
+  it('rechaza EXIT_DISPENSATION si el almacén seleccionado tiene allowsDispatch=false', async () => {
+    const nonDispatchWarehouse = {
+      ...defaultWarehouse,
+      id: 'wh-enfermeria',
+      code: 'ALM-ENFERMERIA',
+      name: 'Almacén de Enfermería',
+      isDefault: false,
+      allowsDispatch: false,
+      allowsTreatmentApplication: true,
+    };
+    mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return makeWarehouseTxRepo(nonDispatchWarehouse);
+      return {};
+    });
+
+    await expect(
+      service.registerStockExit(
+        {
+          variantId: 'var-1',
+          warehouseId: 'wh-enfermeria',
+          movementType: InventoryMovementType.EXIT_DISPENSATION,
+          quantity: 1,
+          reasonOrNotes: 'Intento desde enfermería',
+        },
+        'user-op',
+      ),
+    ).rejects.toThrow(InvalidDomainOperationException);
   });
 });

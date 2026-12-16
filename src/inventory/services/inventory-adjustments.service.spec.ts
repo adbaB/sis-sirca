@@ -77,8 +77,20 @@ describe('InventoryAdjustmentsService', () => {
       }),
     };
     const batchTxRepo = {
+      find: vi
+        .fn()
+        .mockResolvedValue([{ id: 'b-0', warehouseId: 'wh-principal', availableQuantity: 10 }]),
       create: vi.fn((b) => ({ id: 'batch-new', ...b })),
       save: vi.fn(async (b) => b),
+    };
+    const warehouseTxRepo = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-principal',
+        code: 'ALM-PRINCIPAL',
+        name: 'Almacén Principal',
+        isDefault: true,
+        isActive: true,
+      }),
     };
     const movementTxRepo = {
       create: vi.fn((m) => ({ id: 'mov-1', ...m })),
@@ -90,6 +102,7 @@ describe('InventoryAdjustmentsService', () => {
     };
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return warehouseTxRepo;
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'SystemCounter') return counterTxRepo;
       if (entity.name === 'InventoryAdjustmentDocument') return docTxRepo;
@@ -161,7 +174,24 @@ describe('InventoryAdjustmentsService', () => {
       save: vi.fn(async (i) => i),
     };
 
+    const batchTxRepo = {
+      find: vi
+        .fn()
+        .mockResolvedValue([{ id: 'b-0', warehouseId: 'wh-principal', availableQuantity: 10 }]),
+    };
+    const warehouseTxRepo = {
+      findOne: vi.fn().mockResolvedValue({
+        id: 'wh-principal',
+        code: 'ALM-PRINCIPAL',
+        name: 'Almacén Principal',
+        isDefault: true,
+        isActive: true,
+      }),
+    };
+
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') return warehouseTxRepo;
+      if (entity.name === 'InventoryBatch') return batchTxRepo;
       if (entity.name === 'InventoryProductVariant') return variantTxRepo;
       if (entity.name === 'SystemCounter') return counterTxRepo;
       if (entity.name === 'InventoryAdjustmentDocument') return docTxRepo;
@@ -218,6 +248,17 @@ describe('InventoryAdjustmentsService', () => {
     };
 
     mockEm.getRepository.mockImplementation((entity: { name?: string }) => {
+      if (entity.name === 'InventoryWarehouse') {
+        return {
+          findOne: vi.fn().mockResolvedValue({
+            id: 'wh-principal',
+            code: 'ALM-PRINCIPAL',
+            name: 'Almacén Principal',
+            isDefault: true,
+            isActive: true,
+          }),
+        };
+      }
       if (entity.name === 'InventoryProductVariant')
         return { findOne: vi.fn().mockResolvedValue(variant) };
       if (entity.name === 'SystemCounter') {
@@ -233,7 +274,14 @@ describe('InventoryAdjustmentsService', () => {
           save: vi.fn(async (d) => d),
         };
       }
-      if (entity.name === 'InventoryBatch') return { findOne: vi.fn().mockResolvedValue(batch) };
+      if (entity.name === 'InventoryBatch') {
+        return {
+          find: vi
+            .fn()
+            .mockResolvedValue([{ id: 'b-q', warehouseId: 'wh-principal', availableQuantity: 5 }]),
+          findOne: vi.fn().mockResolvedValue({ ...batch, warehouseId: 'wh-principal' }),
+        };
+      }
       return {};
     });
 

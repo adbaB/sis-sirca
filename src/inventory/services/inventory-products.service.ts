@@ -14,15 +14,21 @@ import { UpdateInventoryProductDto } from '../dto/update-inventory-product.dto';
 import { InventoryCategory } from '../entities/inventory-category.entity';
 import { InventoryProduct, InventoryProductType } from '../entities/inventory-product.entity';
 import { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
+import { InventoryWarehouse } from '../entities/inventory-warehouse.entity';
 import { allocateSequentialCode } from '../helpers/inventory-code-generator.helper';
 import {
   buildNormalizedIngredientsKey,
   sanitizeActiveIngredients,
 } from '../helpers/inventory-domain.helper';
 import {
+  getVariantStockAlert,
   matchesProductSearch,
   matchesProductStockFilter,
 } from '../helpers/inventory-search.helper';
+import {
+  computeVariantStockInWarehouse,
+  computeWarehouseStockBreakdown,
+} from '../helpers/inventory-warehouse-stock.helper';
 import { InventoryVariantsService } from './inventory-variants.service';
 
 @Injectable()
@@ -39,25 +45,53 @@ export class InventoryProductsService {
   ) {}
 
   async findAllProducts(query: QueryInventoryDto): Promise<InventoryProduct[]> {
+    const warehouseRepo = this.dataSource.getRepository(InventoryWarehouse);
+    const warehouses =
+      typeof warehouseRepo?.find === 'function'
+        ? await warehouseRepo.find({
+            where: { isActive: true },
+            order: { isDefault: 'DESC', name: 'ASC' },
+          })
+        : [];
     const products = await this.productRepo.find({
       where: {
         ...(query.productType ? { productType: query.productType } : {}),
         ...(query.categoryId ? { categoryId: query.categoryId } : {}),
       },
-      relations: { category: true, variants: { batches: true } },
+      relations: { category: true, variants: { batches: { warehouse: true } } },
       order: { name: 'ASC' },
     });
 
-    return products.filter(
-      (p) =>
-        matchesProductSearch(p, query.search) && matchesProductStockFilter(p, query.stockStatus),
-    );
+    for (const product of products) {
+      for (const variant of product.variants ?? []) {
+        variant.warehouseStocks = computeWarehouseStockBreakdown(variant.batches ?? [], warehouses);
+        if (query.warehouseId) {
+          variant.warehouseStock = computeVariantStockInWarehouse(
+            variant.batches ?? [],
+            query.warehouseId,
+          );
+        }
+      }
+    }
+
+    return products.filter((p) => {
+      if (!matchesProductSearch(p, query.search)) return false;
+      if (!query.warehouseId) {
+        return matchesProductStockFilter(p, query.stockStatus);
+      }
+      if (!query.stockStatus || query.stockStatus === 'ALL') return true;
+      return (p.variants ?? []).some(
+        (v) =>
+          v.isActive &&
+          getVariantStockAlert(v.warehouseStock ?? 0, v.minStock) === query.stockStatus,
+      );
+    });
   }
 
   async findOneProduct(id: string): Promise<InventoryProduct> {
     const product = await this.productRepo.findOne({
       where: { id },
-      relations: { category: true, variants: { batches: true } },
+      relations: { category: true, variants: { batches: { warehouse: true } } },
     });
     if (!product) {
       throw new EntityNotFoundException('InventoryProduct', id);

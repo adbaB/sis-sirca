@@ -175,13 +175,14 @@ describe('inventory-consolidated-report.helper', () => {
   });
 
   describe('buildKardexReportRows', () => {
-    it('exhaustively classifies all 11 InventoryMovementType values including ENTRY_RETURN, QUARANTINE_OUT, and QUARANTINE_IN', () => {
+    it('exhaustively classifies all 13 InventoryMovementType values including TRANSFER_IN and TRANSFER_OUT', () => {
       const allTypes = Object.values(InventoryMovementType);
-      expect(allTypes).toHaveLength(11);
+      expect(allTypes).toHaveLength(13);
 
       const movements: KardexMovementInput[] = allTypes.map((movementType, idx) => ({
         id: `mov-${idx}`,
         movementType,
+        warehouseName: 'Almacén Principal',
         sku: 'SKU-1',
         productName: 'Producto Test',
         batchNumber: 'L-1',
@@ -195,20 +196,22 @@ describe('inventory-consolidated-report.helper', () => {
 
       const result = buildKardexReportRows(movements);
 
-      expect(result.rows).toHaveLength(11);
-      // 5 ENTRADA types * 10 = 50; 6 SALIDA types * 10 = 60
-      expect(result.summary.totalEntriesQty).toBe(50);
-      expect(result.summary.totalExitsQty).toBe(60);
+      expect(result.rows).toHaveLength(13);
+      // 6 ENTRADA types * 10 = 60; 7 SALIDA types * 10 = 70
+      expect(result.summary.totalEntriesQty).toBe(60);
+      expect(result.summary.totalExitsQty).toBe(70);
       expect(result.summary.totalReturnsQty).toBe(10);
       expect(result.summary.totalAdjustmentsInQty).toBe(10);
       expect(result.summary.totalAdjustmentsOutQty).toBe(10);
       expect(result.summary.totalQuarantineInQty).toBe(10);
       expect(result.summary.totalQuarantineOutQty).toBe(10);
-      expect(result.summary.totalEntriesCost).toBe(100);
-      expect(result.summary.totalExitsCost).toBe(120);
+      expect(result.summary.totalEntriesCost).toBe(120);
+      expect(result.summary.totalExitsCost).toBe(140);
 
       const byType = new Map(result.rows.map((r) => [r.movementType, r]));
       expect(byType.get(InventoryMovementType.ENTRY_RETURN)?.direction).toBe('ENTRADA');
+      expect(byType.get(InventoryMovementType.TRANSFER_IN)?.direction).toBe('ENTRADA');
+      expect(byType.get(InventoryMovementType.TRANSFER_OUT)?.direction).toBe('SALIDA');
       expect(byType.get(InventoryMovementType.QUARANTINE_OUT)?.direction).toBe('ENTRADA');
       expect(byType.get(InventoryMovementType.QUARANTINE_IN)?.direction).toBe('SALIDA');
     });
