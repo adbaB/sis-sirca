@@ -2,6 +2,8 @@ import type { InventoryActiveIngredientsController } from '../../inventory/contr
 import type { InventoryAdjustmentsController } from '../../inventory/controllers/inventory-adjustments.controller';
 import type { InventoryProductsController } from '../../inventory/controllers/inventory-products.controller';
 import type { InventoryStockController } from '../../inventory/controllers/inventory-stock.controller';
+import type { InventoryTransfersController } from '../../inventory/controllers/inventory-transfers.controller';
+import type { InventoryWarehousesController } from '../../inventory/controllers/inventory-warehouses.controller';
 import { AUDIT_MODULES } from '../interfaces/audit-log.interface';
 import { defineControllerCatalog, type AuditCatalogEntries } from './audit-catalog.types';
 
@@ -123,6 +125,43 @@ export const INVENTORY_AUDIT_CATALOG: AuditCatalogEntries = [
       action: 'INVENTORY_STOCK_EXIT',
       label: 'Registró salida de inventario',
       entityType: 'InventoryMovement',
+    },
+  }),
+  ...defineControllerCatalog<InventoryWarehousesController>('InventoryWarehousesController', {
+    create: {
+      module: M.INVENTORY,
+      action: 'INVENTORY_WAREHOUSE_CREATE',
+      label: 'Creó almacén de inventario',
+      entityType: 'InventoryWarehouse',
+    },
+    update: {
+      module: M.INVENTORY,
+      action: 'INVENTORY_WAREHOUSE_UPDATE',
+      label: 'Actualizó almacén de inventario',
+      entityType: 'InventoryWarehouse',
+      entityIdParam: 'id',
+    },
+    remove: {
+      module: M.INVENTORY,
+      action: 'INVENTORY_WAREHOUSE_DELETE',
+      label: 'Eliminó almacén de inventario',
+      entityType: 'InventoryWarehouse',
+      entityIdParam: 'id',
+    },
+  }),
+  ...defineControllerCatalog<InventoryTransfersController>('InventoryTransfersController', {
+    downloadTransferPdf: {
+      module: M.INVENTORY,
+      action: 'INVENTORY_TRANSFER_PDF',
+      label: 'Descargó acta PDF de transferencia entre almacenes',
+      entityType: 'InventoryTransfer',
+      entityIdParam: 'id',
+    },
+    executeTransfer: {
+      module: M.INVENTORY,
+      action: 'INVENTORY_TRANSFER_CREATE',
+      label: 'Ejecutó transferencia entre almacenes',
+      entityType: 'InventoryTransfer',
     },
   }),
 ];
