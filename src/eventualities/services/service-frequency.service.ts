@@ -5,17 +5,18 @@ import {
   InvalidDomainOperationException,
   UnauthorizedDomainException,
 } from '../../common/exceptions/domain-exceptions';
+import { ErrorCode } from '../../common/exceptions/error-codes.enum';
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { PlanService, PlanServiceLimitType } from '../../plans/entities/plan-service.entity';
 import { User } from '../../users/entities/user.entity';
-import { Eventuality, EventualityStatus, EventualityType } from '../entities/eventuality.entity';
-import { ExtractionStatus } from '../entities/eventuality-extraction-detail.entity';
+import { EventualityType } from '../entities/eventuality.entity';
 import {
   evaluateServiceFrequencyLimit,
   isEventualityTypeSubjectToFrequencyLimit,
-  resolveFrequencyPeriodWindow,
+  type ServiceFrequencyEvaluation,
   validateServiceFrequencyOverride,
 } from '../helpers/service-frequency-limit.helper';
+import { countServiceUsage } from '../helpers/service-usage-counter.helper';
 
 export interface AssertFrequencyLimitParams {
   readonly em?: EntityManager;
@@ -26,9 +27,6 @@ export interface AssertFrequencyLimitParams {
   readonly overrideFrequencyLimit?: boolean;
   readonly frequencyOverrideReason?: string;
 }
-
-const AMBULATORY_TYPES = [EventualityType.APS, EventualityType.CONSULTATION, EventualityType.STUDY];
-const EXCLUDED_STATUSES = [EventualityStatus.CANCELLED, EventualityStatus.REJECTED];
 
 @Injectable()
 export class ServiceFrequencyService {
@@ -63,7 +61,7 @@ export class ServiceFrequencyService {
       if (ps.limitType === PlanServiceLimitType.UNLIMITED || ps.limitQuantity === null) {
         continue;
       }
-      const usedCount = await this.countServiceUsage(
+      const usedCount = await countServiceUsage(
         em,
         contractPerson.id,
         coveragePeriodId,
@@ -76,65 +74,33 @@ export class ServiceFrequencyService {
         limitQuantity: ps.limitQuantity,
         usedCount,
         serviceName: ps.medicalService?.name,
+        medicalServiceId: ps.medicalServiceId,
       });
 
       if (!evaluation.allowed && 'reason' in evaluation) {
-        overrideNote = await this.handleLimitExceeded(em, evaluation.reason, params);
+        overrideNote = await this.handleLimitExceeded(em, evaluation, params);
       }
     }
 
     return { overrideNote };
   }
 
-  private async countServiceUsage(
-    em: EntityManager,
-    contractPersonId: string,
-    coveragePeriodId: string,
-    medicalServiceId: string,
-    limitType: PlanServiceLimitType,
-  ): Promise<number> {
-    const evtRepo = em.getRepository(Eventuality);
-    if (typeof evtRepo.createQueryBuilder !== 'function') {
-      return 0;
-    }
-
-    const qb = evtRepo
-      .createQueryBuilder('e')
-      .where('e.contractPersonId = :contractPersonId', { contractPersonId })
-      .andWhere('e.type IN (:...types)', { types: AMBULATORY_TYPES })
-      .andWhere('e.status NOT IN (:...excludedStatuses)', { excludedStatuses: EXCLUDED_STATUSES })
-      .andWhere(
-        `(e.medicalServiceId = :srvId OR EXISTS (
-          SELECT 1 FROM eventuality_extraction_details eed
-          WHERE eed.eventuality_id = e.id
-            AND eed.medical_service_id = :srvId
-            AND eed.status != :removedStatus
-        ))`,
-        { srvId: medicalServiceId, removedStatus: ExtractionStatus.REMOVED },
-      );
-
-    if (limitType === PlanServiceLimitType.MONTHLY) {
-      const window = resolveFrequencyPeriodWindow(PlanServiceLimitType.MONTHLY);
-      if (window) {
-        qb.andWhere('e.createdAt BETWEEN :start AND :end', {
-          start: window.start,
-          end: window.end,
-        });
-      }
-    } else if (limitType === PlanServiceLimitType.ANNUAL) {
-      qb.andWhere('e.coveragePeriodId = :coveragePeriodId', { coveragePeriodId });
-    }
-
-    return qb.getCount();
-  }
-
   private async handleLimitExceeded(
     em: EntityManager,
-    limitReason: string,
+    evaluation: Extract<ServiceFrequencyEvaluation, { allowed: false }>,
     params: AssertFrequencyLimitParams,
   ): Promise<string> {
     if (!params.overrideFrequencyLimit) {
-      throw new InvalidDomainOperationException(limitReason);
+      throw new InvalidDomainOperationException(
+        evaluation.reason,
+        ErrorCode.SERVICE_FREQUENCY_LIMIT_EXCEEDED,
+        {
+          medicalServiceId: evaluation.medicalServiceId,
+          usedCount: evaluation.usedCount,
+          limitQuantity: evaluation.limitQuantity,
+          limitType: evaluation.limitType,
+        },
+      );
     }
 
     const ctxUser = getContextUser();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PlanServiceLimitType } from '../../plans/entities/plan-service.entity';
 import { EventualityType } from '../entities/eventuality.entity';
 import {
+  buildServiceUsageSummary,
   evaluateServiceFrequencyLimit,
   isEventualityTypeSubjectToFrequencyLimit,
   resolveFrequencyPeriodWindow,
@@ -137,6 +138,44 @@ describe('service-frequency-limit.helper', () => {
       if (!res.authorized && 'isPermissionError' in res) {
         expect(res.isPermissionError).toBe(false);
       }
+    });
+  });
+
+  describe('buildServiceUsageSummary', () => {
+    it('reports no remaining and not exceeded for UNLIMITED', () => {
+      expect(
+        buildServiceUsageSummary({
+          limitType: PlanServiceLimitType.UNLIMITED,
+          limitQuantity: null,
+          usedCount: 7,
+        }),
+      ).toEqual({ usedCount: 7, remainingCount: null, isLimitExceeded: false });
+    });
+
+    it('reports remaining when below the limit', () => {
+      expect(
+        buildServiceUsageSummary({
+          limitType: PlanServiceLimitType.MONTHLY,
+          limitQuantity: 3,
+          usedCount: 1,
+        }),
+      ).toEqual({ usedCount: 1, remainingCount: 2, isLimitExceeded: false });
+    });
+
+    it('marks exceeded when used equals or surpasses the limit', () => {
+      const atLimit = buildServiceUsageSummary({
+        limitType: PlanServiceLimitType.ANNUAL,
+        limitQuantity: 2,
+        usedCount: 2,
+      });
+      const over = buildServiceUsageSummary({
+        limitType: PlanServiceLimitType.ANNUAL,
+        limitQuantity: 2,
+        usedCount: 5,
+      });
+      expect(atLimit).toEqual({ usedCount: 2, remainingCount: 0, isLimitExceeded: true });
+      expect(over.remainingCount).toBe(0);
+      expect(over.isLimitExceeded).toBe(true);
     });
   });
 });

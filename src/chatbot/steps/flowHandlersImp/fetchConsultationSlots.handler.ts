@@ -4,7 +4,6 @@ import { DateTime } from 'luxon';
 import { Repository } from 'typeorm';
 import { CARACAS_ZONE } from '../../../common/utils/date.util';
 import { Doctor } from '../../../doctors/entities/doctor.entity';
-import { BookingPool } from '../../../eventualities/enums/consultation-fairness.enum';
 import { ConsultationFairnessService } from '../../../eventualities/services/consultation-fairness.service';
 import {
   buildIdentificationErrorResponse,
@@ -83,7 +82,7 @@ export class FetchConsultationSlotsHandler implements FlowActionHandler {
     const mappedSlots = eligibleSlots.map((slot) => ({
       id: slot.isoDateTime,
       title: `${slot.startTime} - ${slot.endTime}`,
-      description: slot.bookingPool === BookingPool.RESERVED ? 'Cupo Prioritario' : 'Cupo General',
+      description: 'Disponible',
     }));
 
     const doctorName = `Dr(a). ${doctor.firstName} ${doctor.lastName} — ${doctor.specialty}`;

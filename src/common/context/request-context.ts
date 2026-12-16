@@ -15,6 +15,7 @@ export interface RequestContext {
   traceId?: string;
   user?: { userId: string; roleId: string };
   postCommitHooks?: Array<() => Promise<void> | void>;
+  auditMetadata?: Record<string, unknown>;
 }
 
 /**
@@ -164,4 +165,24 @@ export function setContextUser(user: { userId: string; roleId: string }): void {
   if (ctx) {
     ctx.user = user;
   }
+}
+
+/**
+ * Agrega metadatos de negocio al contexto ALS actual para enriquecer el log de auditoría.
+ */
+export function setAuditMetadata(meta: Record<string, unknown>): void {
+  const ctx = getContextSafe();
+  if (ctx) {
+    ctx.auditMetadata = {
+      ...(ctx.auditMetadata ?? {}),
+      ...meta,
+    };
+  }
+}
+
+/**
+ * Obtiene los metadatos de auditoría acumulados en el contexto ALS actual.
+ */
+export function getAuditMetadata(): Record<string, unknown> | undefined {
+  return getContextSafe()?.auditMetadata;
 }

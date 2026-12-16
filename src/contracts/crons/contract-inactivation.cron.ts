@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, MoreThan, Repository } from 'typeorm';
@@ -31,6 +32,8 @@ export class ContractInactivationCron {
     private readonly contractsService: ContractsService,
     private readonly dataSource: DataSource,
     private readonly emailService: EmailService,
+    @Optional()
+    private readonly eventEmitter?: EventEmitter2,
   ) {}
 
   /**
@@ -80,6 +83,24 @@ export class ContractInactivationCron {
     );
 
     if (inactivatedContracts.length > 0) {
+      if (this.eventEmitter) {
+        const sampleCodes = inactivatedContracts.slice(0, 10).map((c) => c.contractCode);
+        this.eventEmitter.emit('audit.record', {
+          actorType: 'SYSTEM',
+          actorDisplayName: 'Sistema (Cron Automático)',
+          actorRole: 'system',
+          module: 'CONTRACTS',
+          action: 'CONTRACT_CRON_INACTIVATE',
+          actionLabel: 'Inactivación automática por morosidad',
+          entityType: 'Contract',
+          entityCode: sampleCodes[0] ?? null,
+          summary: `Cron inactivó ${inactivatedContracts.length} contrato(s): ${sampleCodes.join(', ')}`,
+          metadata: {
+            count: inactivatedContracts.length,
+            contractCodes: sampleCodes,
+          },
+        });
+      }
       await this.sendSummaryEmail(inactivatedContracts, today);
     }
   }

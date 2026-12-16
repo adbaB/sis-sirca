@@ -4,6 +4,7 @@ import {
   InvalidDomainOperationException,
   UnauthorizedDomainException,
 } from '../../common/exceptions/domain-exceptions';
+import { ErrorCode } from '../../common/exceptions/error-codes.enum';
 import { requestContextStorage } from '../../common/context/request-context';
 import { ContractPerson } from '../../contracts/entities/contract-person.entity';
 import { PlanService, PlanServiceLimitType } from '../../plans/entities/plan-service.entity';
@@ -100,6 +101,35 @@ describe('ServiceFrequencyService', () => {
         medicalServiceIds: ['srv-eco'],
       }),
     ).rejects.toThrow(InvalidDomainOperationException);
+  });
+
+  it('throws SERVICE_FREQUENCY_LIMIT_EXCEEDED with usage details', async () => {
+    planServiceFindMock.mockResolvedValue([
+      {
+        medicalServiceId: 'srv-eco',
+        limitType: PlanServiceLimitType.MONTHLY,
+        limitQuantity: 2,
+        medicalService: { name: 'Eco Abdominal' },
+      },
+    ]);
+    usedCountMock.mockResolvedValue(3);
+
+    await expect(
+      service.assertWithinFrequencyLimit({
+        contractPerson: baseCp,
+        coveragePeriodId: 'period-1',
+        eventualityType: EventualityType.STUDY,
+        medicalServiceIds: ['srv-eco'],
+      }),
+    ).rejects.toMatchObject({
+      errorCode: ErrorCode.SERVICE_FREQUENCY_LIMIT_EXCEEDED,
+      details: {
+        medicalServiceId: 'srv-eco',
+        usedCount: 3,
+        limitQuantity: 2,
+        limitType: PlanServiceLimitType.MONTHLY,
+      },
+    });
   });
 
   it('allows ambulatory type when usedCount is below limitQuantity', async () => {

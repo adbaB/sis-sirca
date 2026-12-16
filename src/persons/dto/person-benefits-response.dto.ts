@@ -36,6 +36,9 @@ export class PersonBenefitItemDto {
   serviceCategoryName: string;
   limitType: PlanServiceLimitType | string;
   limitQuantity: number | null;
+  usedCount: number;
+  remainingCount: number | null;
+  isLimitExceeded: boolean;
   waitingPeriodDays: number;
   remainingWaitingPeriodDays: number;
   copayAmount: number;

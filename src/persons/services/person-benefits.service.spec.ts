@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import {
   EntityNotFoundException,
   InvalidDomainOperationException,
@@ -21,6 +21,7 @@ describe('PersonBenefitsService', () => {
   let contractPersonRepo: jest.Mocked<Repository<ContractPerson>>;
   let planServiceRepo: jest.Mocked<Repository<PlanService>>;
   let exclusionRepo: jest.Mocked<Repository<ContractPersonExclusion>>;
+  let usedCountMock: jest.Mock;
 
   const mockPersonId = '11111111-1111-1111-1111-111111111111';
   const mockContractId = '22222222-2222-2222-2222-222222222222';
@@ -82,6 +83,23 @@ describe('PersonBenefitsService', () => {
   } as unknown as ContractPerson;
 
   beforeEach(async () => {
+    usedCountMock = jest.fn().mockResolvedValue([]);
+    const qb = {
+      leftJoin: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getRawMany: usedCountMock,
+    };
+    const dataSourceMock = {
+      manager: {
+        getRepository: jest.fn(() => ({
+          findOne: jest.fn().mockResolvedValue({ id: 'period-1' }),
+          createQueryBuilder: jest.fn(() => qb),
+        })),
+      },
+    };
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         PersonBenefitsService,
@@ -109,6 +127,7 @@ describe('PersonBenefitsService', () => {
             find: jest.fn(),
           },
         },
+        { provide: DataSource, useValue: dataSourceMock },
       ],
     }).compile();
 
@@ -763,6 +782,51 @@ describe('PersonBenefitsService', () => {
       expect(result.services).toHaveLength(1);
       expect(result.services[0].medicalServiceId).toBe('srv-lab');
       expect(result.services[0].serviceType).toBe(MedicalServiceType.LABORATORIO);
+    });
+  });
+
+  describe('Service usage limits', () => {
+    it('reports usedCount, remainingCount and isLimitExceeded per limited service', async () => {
+      personRepo.findOne.mockResolvedValue(mockPerson);
+      contractPersonRepo.find.mockResolvedValue([mockContractPerson]);
+      exclusionRepo.find.mockResolvedValue([]);
+      planServiceRepo.find.mockResolvedValue([
+        {
+          id: 'ps-1',
+          planId: mockPlanId,
+          medicalServiceId: 'srv-limited',
+          limitType: PlanServiceLimitType.MONTHLY,
+          limitQuantity: 2,
+          waitingPeriodDays: 0,
+          medicalService: { id: 'srv-limited', name: 'Consulta', code: 'C1' },
+        },
+        {
+          id: 'ps-2',
+          planId: mockPlanId,
+          medicalServiceId: 'srv-free',
+          limitType: PlanServiceLimitType.UNLIMITED,
+          limitQuantity: null,
+          waitingPeriodDays: 0,
+          medicalService: { id: 'srv-free', name: 'Libre', code: 'L1' },
+        },
+      ] as unknown as PlanService[]);
+      usedCountMock.mockResolvedValue([
+        { eventualityId: 'evt-1', directServiceId: 'srv-limited', detailServiceId: null },
+        { eventualityId: 'evt-2', directServiceId: null, detailServiceId: 'srv-limited' },
+      ]);
+
+      const result = await service.getPersonBenefits(mockPersonId);
+      const limited = result.services.find((s) => s.medicalServiceId === 'srv-limited');
+      const free = result.services.find((s) => s.medicalServiceId === 'srv-free');
+
+      expect(limited).toMatchObject({
+        usedCount: 2,
+        remainingCount: 0,
+        isLimitExceeded: true,
+        status: 'COVERED',
+      });
+      expect(free).toMatchObject({ usedCount: 0, remainingCount: null, isLimitExceeded: false });
+      expect(usedCountMock).toHaveBeenCalledTimes(1);
     });
   });
 });
