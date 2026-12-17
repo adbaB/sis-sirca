@@ -23,13 +23,18 @@ export async function validateAndNormalizeTreatmentItemsInTx(
   if (items.length === 0) return [];
 
   for (const item of items) {
-    if (
-      item.applicationMode === TreatmentApplicationMode.NURSING_ORDER &&
-      !item.inventoryVariantId
-    ) {
+    const isNursing = item.applicationMode === TreatmentApplicationMode.NURSING_ORDER;
+    if (isNursing && !item.inventoryVariantId) {
       throw new InvalidDomainOperationException(
         'Los tratamientos de Enfermería SIRCA deben seleccionarse obligatoriamente del catálogo de medicamentos.',
       );
+    }
+    if (!isNursing) {
+      if (!item.dosage?.trim() || !item.frequency?.trim() || !item.duration?.trim()) {
+        throw new InvalidDomainOperationException(
+          'Dosis, frecuencia y duración son obligatorias para los medicamentos de récipe ambulatorio.',
+        );
+      }
     }
   }
 
@@ -81,6 +86,9 @@ export async function validateAndNormalizeTreatmentItemsInTx(
         medicationName: catalogName,
         presentation: variant.presentation ?? item.presentation,
         administrationRoute: variant.administrationRoute ?? item.administrationRoute,
+        dosage: null,
+        frequency: null,
+        duration: null,
       };
     }
 

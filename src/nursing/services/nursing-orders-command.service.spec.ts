@@ -209,7 +209,7 @@ describe('NursingOrdersCommandService', () => {
         id: 'ti-nurs',
         inventoryVariantId: 'var-ket',
         medicationName: 'Ketorolaco 30mg',
-        dosage: '30mg',
+        dosage: null,
         administrationRoute: 'IM',
         applicationMode: TreatmentApplicationMode.NURSING_ORDER,
         quantityRequested: 1,

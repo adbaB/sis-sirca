@@ -9,30 +9,41 @@ import {
   Min,
   ValidateIf,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { ServiceRequestType } from '../entities/eventuality-service-request.entity';
 import { TreatmentApplicationMode } from '../entities/eventuality-treatment-item.entity';
 
+const trimValue = ({ value }: { value: unknown }) =>
+  typeof value === 'string' ? value.trim() : value;
+
 export class TreatmentItemDto {
+  @Transform(trimValue)
   @IsNotEmpty({ message: 'El nombre del medicamento es obligatorio.' })
   @IsString()
   medicationName: string;
 
   @IsOptional()
+  @Transform(trimValue)
   @IsString()
   presentation?: string;
 
-  @IsNotEmpty({ message: 'La dosis es obligatoria.' })
+  @ValidateIf((o: TreatmentItemDto) => o.applicationMode !== TreatmentApplicationMode.NURSING_ORDER)
+  @Transform(trimValue)
+  @IsNotEmpty({ message: 'La dosis es obligatoria para el récipe ambulatorio.' })
   @IsString()
-  dosage: string;
+  dosage?: string | null;
 
-  @IsNotEmpty({ message: 'La frecuencia es obligatoria.' })
+  @ValidateIf((o: TreatmentItemDto) => o.applicationMode !== TreatmentApplicationMode.NURSING_ORDER)
+  @Transform(trimValue)
+  @IsNotEmpty({ message: 'La frecuencia es obligatoria para el récipe ambulatorio.' })
   @IsString()
-  frequency: string;
+  frequency?: string | null;
 
-  @IsNotEmpty({ message: 'La duración es obligatoria.' })
+  @ValidateIf((o: TreatmentItemDto) => o.applicationMode !== TreatmentApplicationMode.NURSING_ORDER)
+  @Transform(trimValue)
+  @IsNotEmpty({ message: 'La duración es obligatoria para el récipe ambulatorio.' })
   @IsString()
-  duration: string;
+  duration?: string | null;
 
   @IsOptional()
   @IsString()

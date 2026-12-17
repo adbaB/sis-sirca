@@ -47,14 +47,14 @@ export class EventualityTreatmentItem {
   @Column({ type: 'varchar', length: 100, nullable: true })
   presentation?: string | null;
 
-  @Column({ type: 'varchar', length: 150 })
-  dosage: string;
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  dosage?: string | null;
 
-  @Column({ type: 'varchar', length: 150 })
-  frequency: string;
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  frequency?: string | null;
 
-  @Column({ type: 'varchar', length: 150 })
-  duration: string;
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  duration?: string | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true, name: 'administration_route' })
   administrationRoute?: string | null;

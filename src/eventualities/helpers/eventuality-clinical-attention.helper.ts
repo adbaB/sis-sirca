@@ -157,35 +157,44 @@ export function mapTreatmentItemPayloads(
   items: SaveApsConsultationDto['treatmentItems'],
   meta?: { readonly doctorId?: string | null; readonly interconsultationId?: string | null },
 ) {
-  return (items ?? []).map((it, idx) => ({
-    eventualityId,
-    doctorId: meta?.doctorId ?? null,
-    interconsultationId: meta?.interconsultationId ?? null,
-    medicationName: it.medicationName,
-    presentation: it.presentation || null,
-    dosage: it.dosage,
-    frequency: it.frequency,
-    duration: it.duration,
-    administrationRoute: it.administrationRoute || null,
-    instructions: it.instructions || null,
-    inventoryVariantId: it.inventoryVariantId || null,
-    applicationMode: it.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE,
-    quantityRequested: it.quantityRequested ?? null,
-    sortOrder: it.sortOrder !== undefined ? it.sortOrder : idx,
-  }));
+  return (items ?? []).map((it, idx) => {
+    const applicationMode = it.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE;
+    const isNursing = applicationMode === TreatmentApplicationMode.NURSING_ORDER;
+    return {
+      eventualityId,
+      doctorId: meta?.doctorId ?? null,
+      interconsultationId: meta?.interconsultationId ?? null,
+      medicationName: it.medicationName,
+      presentation: it.presentation || null,
+      dosage: isNursing ? null : it.dosage?.trim() || null,
+      frequency: isNursing ? null : it.frequency?.trim() || null,
+      duration: isNursing ? null : it.duration?.trim() || null,
+      administrationRoute: it.administrationRoute || null,
+      instructions: it.instructions || null,
+      inventoryVariantId: it.inventoryVariantId || null,
+      applicationMode,
+      quantityRequested: it.quantityRequested ?? null,
+      sortOrder: it.sortOrder !== undefined ? it.sortOrder : idx,
+    };
+  });
 }
 
+/**
+ * Filtra y formatea únicamente los medicamentos de Récipe Ambulatorio (excluye Enfermería SIRCA).
+ */
 export function formatPrescriptionTreatmentItems(items: readonly EventualityTreatmentItem[]) {
-  return items.map((item) => ({
-    medicationName: item.medicationName,
-    presentation: item.presentation,
-    dosage: item.dosage,
-    frequency: item.frequency,
-    duration: item.duration,
-    administrationRoute: item.administrationRoute,
-    instructions: item.instructions,
-    applicationMode: item.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE,
-    isNursingOrder: item.applicationMode === TreatmentApplicationMode.NURSING_ORDER,
-    quantityRequested: item.quantityRequested ?? null,
-  }));
+  return items
+    .filter((item) => item.applicationMode !== TreatmentApplicationMode.NURSING_ORDER)
+    .map((item) => ({
+      medicationName: item.medicationName,
+      presentation: item.presentation,
+      dosage: item.dosage ?? '',
+      frequency: item.frequency ?? '',
+      duration: item.duration ?? '',
+      administrationRoute: item.administrationRoute,
+      instructions: item.instructions,
+      applicationMode: item.applicationMode ?? TreatmentApplicationMode.AMBULATORY_RECIPE,
+      isNursingOrder: false,
+      quantityRequested: null,
+    }));
 }

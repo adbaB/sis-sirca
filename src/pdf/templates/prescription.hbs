@@ -175,8 +175,8 @@
       </div>
     {{/if}}
 
-    <!-- Medicamentos RP -->
-    <div class="section-title">Rp. Prescripción de Medicamentos</div>
+    <!-- Medicamentos RP (Solo Récipe Ambulatorio) -->
+    <div class="section-title">Rp. Récipe Ambulatorio (Prescripción para Farmacia)</div>
     {{#if treatmentItems.length}}
       <table class="items-table">
         <thead>
@@ -196,11 +196,6 @@
                 {{#if this.presentation}}
                   <div style="font-size: 9px; color: #6b7280;">{{ this.presentation }}</div>
                 {{/if}}
-                {{#if this.isNursingOrder}}
-                  <div style="display: inline-block; margin-top: 3px; padding: 2px 6px; border-radius: 4px; background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-size: 8.5px; font-weight: 700;">
-                    Aplicación en Enfermería SIRCA{{#if this.quantityRequested}} • Cant.: {{ this.quantityRequested }}{{/if}}
-                  </div>
-                {{/if}}
               </td>
               <td>{{ this.dosage }}</td>
               <td>{{ this.frequency }}</td>
@@ -218,7 +213,7 @@
         </tbody>
       </table>
     {{else}}
-      <p style="padding: 10px; color: #6b7280; font-style: italic;">No se registraron medicamentos farmacológicos.</p>
+      <p style="padding: 10px; color: #6b7280; font-style: italic;">No se prescribieron medicamentos de récipe ambulatorio en esta atención.</p>
     {{/if}}
 
     <!-- Indicaciones Generales -->

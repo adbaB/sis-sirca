@@ -319,7 +319,7 @@ export class EventualityPdfService {
       signedAtFormatted,
       primaryCie10Formatted,
       treatmentItems: formattedTreatmentItems,
-      hasNursingOrderItems: formattedTreatmentItems.some((item) => item.isNursingOrder),
+      hasNursingOrderItems: false,
       generalTreatmentNotesHtml,
     };
 

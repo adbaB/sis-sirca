@@ -41,7 +41,6 @@ export class NursingPdfService {
     const items = (order.items ?? []).map((item, idx) => ({
       index: idx + 1,
       medicationName: item.medicationName,
-      dosage: item.dosage,
       administrationRoute: item.administrationRoute || '—',
       quantityOrdered: formatQty(item.quantityOrdered),
       quantityApplied: item.isApplied ? formatQty(item.quantityApplied) : '0',
