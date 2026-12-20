@@ -85,7 +85,18 @@ export class MedicalOrder {
 ### Step 2: Create the Database Migration (`src/database/migrations/<timestamp>-<Name>.ts`)
 
 - Every schema change requires an explicit migration in `src/database/migrations/`.
-- Include all `CREATE INDEX`, `CONSTRAINT FK_...`, and `CONSTRAINT CHK_...` statements in `up()`, and drop them cleanly in `down()`.
+- **ALWAYS** generate migrations via TypeORM CLI so every file gets a unique real millisecond timestamp (never create migration files manually or invent/round timestamps like `1795100000000-...`):
+  - Entity/schema diffs (preferred):
+    ```powershell
+    pnpm run migrations:generate src/database/migrations/<PascalCaseName>
+    ```
+  - Custom SQL, data backfills, or permissions:
+    ```powershell
+    pnpm run migrations:create src/database/migrations/<PascalCaseName>
+    ```
+- Always pass the full `src/database/migrations/<PascalCaseName>` path prefix so files are never created at the repository root.
+- Audit the generated `up()` and `down()` SQL (include all `CREATE INDEX`, `CONSTRAINT FK_...`, and `CONSTRAINT CHK_...` statements in `up()`, and drop them cleanly in `down()`) before running `pnpm run migrations:run`.
+- **Never** rename or alter timestamps of historical migrations already applied to databases.
 
 ### Step 3: Create DTOs as Classes (`src/<feature>/dto/*.dto.ts`)
 
