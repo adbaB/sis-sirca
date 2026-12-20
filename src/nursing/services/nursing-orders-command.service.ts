@@ -138,7 +138,7 @@ export class NursingOrdersCommandService {
       treatmentItemId: item.id,
       inventoryVariantId: item.inventoryVariantId ?? null,
       medicationName: item.medicationName,
-      dosage: item.dosage,
+      dosage: item.dosage ?? null,
       administrationRoute: item.administrationRoute ?? undefined,
       quantityOrdered: Number(item.quantityRequested ?? 1),
       instructions: item.instructions ?? undefined,

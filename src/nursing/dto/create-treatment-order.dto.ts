@@ -34,11 +34,11 @@ export class CreateTreatmentOrderItemDto {
   @MaxLength(255)
   readonly medicationName: string;
 
-  @Transform(({ value }) => trimString(value))
+  @IsOptional()
+  @Transform(({ value }) => trimOptionalString(value))
   @IsString()
-  @IsNotEmpty({ message: 'La dosis indicada es obligatoria.' })
   @MaxLength(150)
-  readonly dosage: string;
+  readonly dosage?: string | null;
 
   @IsOptional()
   @Transform(({ value }) => trimOptionalString(value))

@@ -180,15 +180,15 @@ describe('EventualityPdfService', () => {
     );
   });
 
-  it('should flag NURSING_ORDER items in prescription PDF template data', async () => {
+  it('should exclude NURSING_ORDER items and only include AMBULATORY_RECIPE items in prescription PDF', async () => {
     eventualityRepo.findOne.mockResolvedValue(mockEventuality as Eventuality);
     treatmentItemRepo.find.mockResolvedValue([
       {
         id: 't-1',
         medicationName: 'Diclofenac 75mg',
-        dosage: '1 ampolla',
-        frequency: 'Dosis única',
-        duration: '1 día',
+        dosage: null,
+        frequency: null,
+        duration: null,
         applicationMode: TreatmentApplicationMode.NURSING_ORDER,
         quantityRequested: 1,
       },
@@ -208,15 +208,13 @@ describe('EventualityPdfService', () => {
     expect(pdfService.generatePdf).toHaveBeenCalledWith(
       'prescription',
       expect.objectContaining({
-        hasNursingOrderItems: true,
+        hasNursingOrderItems: false,
         treatmentItems: [
           expect.objectContaining({
-            medicationName: 'Diclofenac 75mg',
-            isNursingOrder: true,
-            quantityRequested: 1,
-          }),
-          expect.objectContaining({
             medicationName: 'Acetaminofén 500mg',
+            dosage: '1 tableta',
+            frequency: 'Cada 8h',
+            duration: '5 días',
             isNursingOrder: false,
           }),
         ],

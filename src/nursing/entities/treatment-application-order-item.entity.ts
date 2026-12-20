@@ -57,8 +57,8 @@ export class TreatmentApplicationOrderItem {
   @Column({ type: 'varchar', length: 255, name: 'medication_name' })
   medicationName: string;
 
-  @Column({ type: 'varchar', length: 150 })
-  dosage: string;
+  @Column({ type: 'varchar', length: 150, nullable: true })
+  dosage?: string | null;
 
   @Column({ type: 'varchar', length: 100, nullable: true, name: 'administration_route' })
   administrationRoute?: string | null;

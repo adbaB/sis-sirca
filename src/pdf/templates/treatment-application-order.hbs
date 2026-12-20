@@ -184,13 +184,12 @@
     </div>
   {{/if}}
 
-  <div class="section-title">Medicamentos Ordenados / Aplicados</div>
+  <div class="section-title">Medicamentos Ordenados / Aplicados en SIRCA</div>
   <table>
     <thead>
       <tr>
         <th>#</th>
         <th>Medicamento</th>
-        <th>Dosis</th>
         <th>Vía</th>
         <th class="num">Cant. Ord.</th>
         <th class="num">Cant. Apl.</th>
@@ -203,7 +202,6 @@
       <tr>
         <td>{{ index }}</td>
         <td><strong>{{ medicationName }}</strong></td>
-        <td>{{ dosage }}</td>
         <td>{{ administrationRoute }}</td>
         <td class="num">{{ quantityOrdered }}</td>
         <td class="num">{{ quantityApplied }}</td>
