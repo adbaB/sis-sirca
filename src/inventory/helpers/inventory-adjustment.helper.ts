@@ -25,12 +25,14 @@ export interface AdjustmentSummaryLineInput {
   readonly direction: InventoryAdjustmentDirection;
   readonly deltaQuantity: number;
   readonly unitCost: number;
+  readonly unitCostBs?: number;
 }
 
 export interface AdjustmentDocumentSummary {
   readonly totalPositiveUnits: number;
   readonly totalNegativeUnits: number;
   readonly netCostImpact: number;
+  readonly netCostImpactBs: number;
 }
 
 export interface BatchStatusTransitionInput {
@@ -98,18 +100,22 @@ export function summarizeAdjustmentDocument(
   let totalPositiveUnits = 0;
   let totalNegativeUnits = 0;
   let netCostImpact = 0;
+  let netCostImpactBs = 0;
   for (const line of lines) {
     const qty = roundQuantity(Number(line.deltaQuantity));
     const lineCost = roundMoney(qty * roundMoney(Number(line.unitCost)));
+    const lineCostBs = roundMoney(qty * roundMoney(Number(line.unitCostBs ?? 0)));
     if (line.direction === InventoryAdjustmentDirection.POSITIVE) {
       totalPositiveUnits = roundQuantity(totalPositiveUnits + qty);
       netCostImpact = roundMoney(netCostImpact + lineCost);
+      netCostImpactBs = roundMoney(netCostImpactBs + lineCostBs);
     } else {
       totalNegativeUnits = roundQuantity(totalNegativeUnits + qty);
       netCostImpact = roundMoney(netCostImpact - lineCost);
+      netCostImpactBs = roundMoney(netCostImpactBs - lineCostBs);
     }
   }
-  return { totalPositiveUnits, totalNegativeUnits, netCostImpact };
+  return { totalPositiveUnits, totalNegativeUnits, netCostImpact, netCostImpactBs };
 }
 
 export function evaluateBatchStatusTransition(

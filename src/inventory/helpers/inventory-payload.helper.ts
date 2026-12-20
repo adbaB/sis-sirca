@@ -7,6 +7,7 @@ import type {
 } from '../entities/inventory-movement.entity';
 import type { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import type { BoxConversionResult } from './inventory-conversion.helper';
+import { computeTotalCostBs, type ResolvedBolivaresCost } from './inventory-bolivares.helper';
 import { type FefoBatchAllocation, roundMoney, roundQuantity } from './inventory-domain.helper';
 import { type NormalizedVariantUsageConfig } from './inventory-usage.helper';
 
@@ -46,6 +47,7 @@ export function buildBatchCreationPayload(
   dto: RegisterBatchEntryDto,
   conversion: BoxConversionResult,
   warehouseId: string,
+  bolivaresCost?: ResolvedBolivaresCost,
 ) {
   return {
     variantId,
@@ -56,7 +58,9 @@ export function buildBatchCreationPayload(
     expirationDate: dto.expirationDate ?? null,
     initialQuantity: conversion.totalUnits,
     availableQuantity: conversion.totalUnits,
-    unitCost: conversion.unitCost,
+    unitCost: bolivaresCost?.unitCostUsd ?? conversion.unitCost,
+    unitCostBs: bolivaresCost?.unitCostBs ?? 0,
+    exchangeRate: bolivaresCost?.exchangeRate ?? null,
     supplierName: dto.supplierName ?? null,
     invoiceReference: dto.invoiceReference ?? null,
     status: InventoryBatchStatus.ACTIVE,
@@ -70,6 +74,8 @@ export interface EntryMovementParams {
   readonly transferId?: string | null;
   readonly movementType: InventoryMovementType;
   readonly conversion: BoxConversionResult;
+  readonly unitCostBs?: number;
+  readonly exchangeRate?: number | null;
   readonly stockBefore: number;
   readonly stockAfter: number;
   readonly reasonOrNotes: string;
@@ -77,6 +83,7 @@ export interface EntryMovementParams {
 }
 
 export function buildEntryMovementPayload(params: EntryMovementParams) {
+  const unitCostBs = roundMoney(Number(params.unitCostBs ?? 0));
   return {
     variantId: params.variantId,
     batchId: params.batchId,
@@ -87,6 +94,9 @@ export function buildEntryMovementPayload(params: EntryMovementParams) {
     stockBefore: params.stockBefore,
     stockAfter: params.stockAfter,
     unitCost: params.conversion.unitCost,
+    unitCostBs,
+    totalCostBs: computeTotalCostBs(params.conversion.totalUnits, unitCostBs),
+    exchangeRate: params.exchangeRate ?? null,
     performedByUserId: params.userId ?? null,
     reasonOrNotes: params.reasonOrNotes,
   };
@@ -117,6 +127,9 @@ export function buildExitMovementPayload(params: ExitMovementParams) {
     stockBefore: params.stockBefore,
     stockAfter: params.stockAfter,
     unitCost: params.allocation.unitCost,
+    unitCostBs: params.allocation.unitCostBs,
+    totalCostBs: computeTotalCostBs(params.allocation.deductQuantity, params.allocation.unitCostBs),
+    exchangeRate: params.allocation.exchangeRate ?? null,
     eventualityId: params.eventualityId ?? null,
     performedByUserId: params.userId ?? null,
     reasonOrNotes: params.reasonOrNotes,
@@ -131,6 +144,8 @@ export function buildNewVariantPayload(
   unitsPerBox: number,
   unitCost: number,
   usageConfig?: NormalizedVariantUsageConfig,
+  unitCostBs = 0,
+  salePriceBs: number | null = null,
 ) {
   return {
     productId,
@@ -151,8 +166,10 @@ export function buildNewVariantPayload(
     defaultUsageQuantity: usageConfig?.defaultUsageQuantity ?? null,
     storageLocation: dto.storageLocation ?? null,
     unitCost,
+    unitCostBs: roundMoney(unitCostBs),
     salePrice:
       dto.salePrice !== undefined && dto.salePrice !== null ? roundMoney(dto.salePrice) : null,
+    salePriceBs: salePriceBs !== null && salePriceBs !== undefined ? roundMoney(salePriceBs) : null,
     currentStock: 0,
     minStock: roundQuantity(dto.minStock ?? 0),
     maxStock:
@@ -196,6 +213,9 @@ export function buildInitialBatchEntryDtos(
       unitsPerBox: batch.unitsPerBox ?? unitsPerBox,
       costPerBox: batch.costPerBox ?? (batch.unitCost !== undefined ? undefined : dto.boxCost),
       unitCost: batch.unitCost ?? unitCost,
+      unitCostBs: batch.unitCostBs ?? dto.unitCostBs,
+      costPerBoxBs: batch.costPerBoxBs,
+      exchangeRate: batch.exchangeRate ?? dto.exchangeRate,
       supplierName: batch.supplierName,
       invoiceReference: batch.invoiceReference,
       notes: 'Stock inicial al crear variante/producto',

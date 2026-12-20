@@ -23,6 +23,7 @@ import type { InventoryWarehouse } from './inventory-warehouse.entity';
 @Check('CHK_inv_transfers_diff_wh', '"source_warehouse_id" <> "destination_warehouse_id"')
 @Check('CHK_inv_transfers_total_units', '"total_units" >= 0')
 @Check('CHK_inv_transfers_total_cost', '"total_cost" >= 0')
+@Check('CHK_inv_transfers_total_cost_bs', '"total_cost_bs" >= 0')
 export class InventoryTransfer {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -75,6 +76,16 @@ export class InventoryTransfer {
     transformer: decimalTransformer,
   })
   totalCost: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 16,
+    scale: 2,
+    default: 0,
+    name: 'total_cost_bs',
+    transformer: decimalTransformer,
+  })
+  totalCostBs: number;
 
   @Column({ type: 'uuid', name: 'performed_by_user_id' })
   performedByUserId: string;

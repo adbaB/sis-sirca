@@ -10,7 +10,10 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { dateColumnTransformer } from '../../common/transformers/date.transformer';
-import { decimalTransformer } from '../../common/transformers/decimal.transformer';
+import {
+  decimalTransformer,
+  nullableDecimalTransformer,
+} from '../../common/transformers/decimal.transformer';
 import type { InventoryProductVariant } from './inventory-product-variant.entity';
 import type { InventoryWarehouse } from './inventory-warehouse.entity';
 
@@ -29,6 +32,8 @@ export enum InventoryBatchStatus {
 @Check('CHK_inv_batches_initial_qty', '"initial_quantity" > 0')
 @Check('CHK_inv_batches_available_qty', '"available_quantity" >= 0')
 @Check('CHK_inv_batches_unit_cost', '"unit_cost" >= 0')
+@Check('CHK_inv_batches_unit_cost_bs', '"unit_cost_bs" >= 0')
+@Check('CHK_inv_batches_exchange_rate', '"exchange_rate" IS NULL OR "exchange_rate" > 0')
 @Check('CHK_inv_batches_status', `"status" IN ('ACTIVE', 'DEPLETED', 'EXPIRED', 'QUARANTINE')`)
 export class InventoryBatch {
   @PrimaryGeneratedColumn('uuid')
@@ -98,6 +103,26 @@ export class InventoryBatch {
     transformer: decimalTransformer,
   })
   unitCost: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 14,
+    scale: 2,
+    default: 0,
+    name: 'unit_cost_bs',
+    transformer: decimalTransformer,
+  })
+  unitCostBs: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 12,
+    scale: 4,
+    nullable: true,
+    name: 'exchange_rate',
+    transformer: nullableDecimalTransformer,
+  })
+  exchangeRate?: number | null;
 
   @Column({ type: 'varchar', length: 200, nullable: true, name: 'supplier_name' })
   supplierName?: string | null;

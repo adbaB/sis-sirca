@@ -23,6 +23,7 @@ import type { InventoryTransfer } from './inventory-transfer.entity';
 @Index('IDX_inv_transfer_items_in_mov', ['inMovementId'])
 @Check('CHK_inv_transfer_items_qty', '"quantity" > 0')
 @Check('CHK_inv_transfer_items_unit_cost', '"unit_cost" >= 0')
+@Check('CHK_inv_transfer_items_unit_cost_bs', '"unit_cost_bs" >= 0')
 export class InventoryTransferItem {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -81,6 +82,16 @@ export class InventoryTransferItem {
     transformer: decimalTransformer,
   })
   unitCost: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 14,
+    scale: 2,
+    default: 0,
+    name: 'unit_cost_bs',
+    transformer: decimalTransformer,
+  })
+  unitCostBs: number;
 
   @Column({ type: 'uuid', nullable: true, name: 'out_movement_id' })
   outMovementId?: string | null;

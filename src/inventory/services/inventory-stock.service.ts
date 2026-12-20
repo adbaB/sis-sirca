@@ -13,15 +13,13 @@ import { InventoryProductVariant } from '../entities/inventory-product-variant.e
 import { evaluateBatchStatusTransition } from '../helpers/inventory-adjustment.helper';
 import { buildBatchStatusMovementPayload } from '../helpers/inventory-adjustment-payload.helper';
 import {
-  applyBatchReloadMutation,
   buildBatchQuantityEditMovementPayload,
   computeBatchQuantityEditPlan,
-  findMatchingBatchInTx,
+  upsertEnteredBatchAndVariantInTx,
 } from '../helpers/inventory-batch-operations.helper';
 import { convertBoxToMinimumUnit } from '../helpers/inventory-conversion.helper';
 import { allocateFefoBatches, roundMoney, roundQuantity } from '../helpers/inventory-domain.helper';
 import {
-  buildBatchCreationPayload,
   buildBatchEntryDefaultNote,
   buildEntryMovementPayload,
   type DeductStockFefoParams,
@@ -33,6 +31,7 @@ import {
   resolveAndValidateStaffExitTargetInTx,
   saveInventoryMovement,
 } from '../helpers/inventory-stock-tx.helper';
+import { resolveBatchEntryBolivaresInTx } from '../helpers/inventory-bolivares-tx.helper';
 import {
   computeVariantWarehouseStockInTx,
   lockBatchWithVariantInTx,
@@ -80,27 +79,25 @@ export class InventoryStockService {
       );
     }
 
+    const bolivaresCost = await resolveBatchEntryBolivaresInTx(
+      em,
+      dto,
+      conversion,
+      variant.unitCostBs,
+    );
     const whStockBefore = await computeVariantWarehouseStockInTx(em, variant.id, warehouse.id);
     const whStockAfter = roundQuantity(whStockBefore + conversion.totalUnits);
-    const batchRepo = em.getRepository(InventoryBatch);
-    const existingBatch = await findMatchingBatchInTx(
+    const { savedBatch, isReload } = await upsertEnteredBatchAndVariantInTx(
       em,
-      variant.id,
-      dto.batchNumber,
+      variant,
       warehouse.id,
+      dto,
+      conversion,
+      bolivaresCost,
     );
-    const savedBatch = existingBatch
-      ? await batchRepo.save(applyBatchReloadMutation(existingBatch, dto, conversion))
-      : await batchRepo.save(
-          batchRepo.create(buildBatchCreationPayload(variant.id, dto, conversion, warehouse.id)),
-        );
-
-    variant.currentStock = roundQuantity(Number(variant.currentStock) + conversion.totalUnits);
-    if (conversion.unitCost > 0) variant.unitCost = conversion.unitCost;
-    await em.getRepository(InventoryProductVariant).save(variant);
 
     const baseNote = buildBatchEntryDefaultNote(dto, conversion, variant.unitOfMeasure);
-    const reasonOrNotes = existingBatch ? `Recarga a lote existente: ${baseNote}` : baseNote;
+    const reasonOrNotes = isReload ? `Recarga a lote existente: ${baseNote}` : baseNote;
     await saveInventoryMovement(
       em,
       buildEntryMovementPayload({
@@ -109,6 +106,8 @@ export class InventoryStockService {
         warehouseId: warehouse.id,
         movementType,
         conversion,
+        unitCostBs: bolivaresCost.unitCostBs,
+        exchangeRate: bolivaresCost.exchangeRate,
         stockBefore: whStockBefore,
         stockAfter: whStockAfter,
         reasonOrNotes,
@@ -240,6 +239,8 @@ export class InventoryStockService {
           batchId: batch.id,
           warehouseId: batch.warehouseId,
           batchUnitCost: batch.unitCost,
+          batchUnitCostBs: batch.unitCostBs,
+          batchExchangeRate: batch.exchangeRate,
           plan,
           stockBefore: warehouseStockBefore,
           stockAfter: whStockAfter,
@@ -282,6 +283,8 @@ export class InventoryStockService {
         warehouseId: batch.warehouseId,
         batchNumber: batch.batchNumber,
         unitCost: batch.unitCost,
+        unitCostBs: batch.unitCostBs,
+        exchangeRate: batch.exchangeRate,
         stockBefore: warehouseStockBefore,
         stockAfter: whStockAfter,
         plan,

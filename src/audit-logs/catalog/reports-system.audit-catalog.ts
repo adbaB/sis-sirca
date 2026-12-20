@@ -112,6 +112,18 @@ export const REPORTS_SYSTEM_AUDIT_CATALOG: AuditCatalogEntries = [
       label: 'Exportó reporte PDF de inventario',
       entityType: 'Report',
     },
+    downloadValuationBsExcel: {
+      module: M.REPORTS,
+      action: 'REPORT_INVENTORY_VALUATION_BS_EXCEL',
+      label: 'Exportó inventario valorizado en Bolívares (Excel)',
+      entityType: 'Report',
+    },
+    downloadValuationBsPdf: {
+      module: M.REPORTS,
+      action: 'REPORT_INVENTORY_VALUATION_BS_PDF',
+      label: 'Exportó inventario valorizado en Bolívares (PDF)',
+      entityType: 'Report',
+    },
   }),
 ];
 

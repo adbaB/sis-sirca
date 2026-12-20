@@ -9,8 +9,10 @@ import { Contract } from '../contracts/entities/contract.entity';
 import { EventualityMovement } from '../eventualities/entities/eventuality-movement.entity';
 import { Eventuality } from '../eventualities/entities/eventuality.entity';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
+import { InventoryModule } from '../inventory/inventory.module';
 import { InventoryBatch } from '../inventory/entities/inventory-batch.entity';
 import { InventoryMovement } from '../inventory/entities/inventory-movement.entity';
+import { InventoryPeriodSnapshot } from '../inventory/entities/inventory-period-snapshot.entity';
 import { InventoryProductVariant } from '../inventory/entities/inventory-product-variant.entity';
 import { InventoryWarehouse } from '../inventory/entities/inventory-warehouse.entity';
 import { PdfModule } from '../pdf/pdf.module';
@@ -23,6 +25,7 @@ import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
 import { EventualityAccountStatementService } from './services/eventuality-account-statement.service';
 import { InventoryConsolidatedReportService } from './services/inventory-consolidated-report.service';
+import { InventoryValuationBsReportService } from './services/inventory-valuation-bs-report.service';
 import { SipCommissionsService } from './sip-commissions.service';
 
 @Module({
@@ -39,8 +42,10 @@ import { SipCommissionsService } from './sip-commissions.service';
       InventoryProductVariant,
       InventoryBatch,
       InventoryMovement,
+      InventoryPeriodSnapshot,
       InventoryWarehouse,
     ]),
+    InventoryModule,
     PdfModule,
     ExchangeRateModule,
   ],
@@ -53,6 +58,7 @@ import { SipCommissionsService } from './sip-commissions.service';
     AffiliationsReportService,
     EventualityAccountStatementService,
     InventoryConsolidatedReportService,
+    InventoryValuationBsReportService,
   ],
   exports: [
     ReportsService,
@@ -62,6 +68,7 @@ import { SipCommissionsService } from './sip-commissions.service';
     AffiliationsReportService,
     EventualityAccountStatementService,
     InventoryConsolidatedReportService,
+    InventoryValuationBsReportService,
   ],
 })
 export class ReportsModule {}

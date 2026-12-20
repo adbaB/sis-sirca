@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Reporte Art. 177 ISLR - Inventario Valorizado en Bolívares</title>
+  <style>
+    :root {
+      --primary: #1d9e11;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --bg-alt: #f8fafc;
+      --green-bg: #dcfce7;
+      --green-text: #166534;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, 'Helvetica Neue', Helvetica, sans-serif; color: var(--text); margin: 0; padding: 0; font-size: 8.5px; }
+    .page-container { width: 100%; padding: 12px 14px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid var(--primary); padding-bottom: 8px; margin-bottom: 8px; }
+    .header-left { display: flex; align-items: flex-start; gap: 10px; }
+    .header-logo { height: 40px; width: auto; object-fit: contain; }
+    .fiscal-line { margin: 1px 0; font-size: 9px; font-weight: 700; color: #0f172a; }
+    .legal-title { margin: 4px 0 0 0; font-size: 10px; font-weight: 700; color: var(--primary); }
+    .header-right { text-align: right; font-size: 8.5px; color: #334155; white-space: nowrap; }
+    .header-right p { margin: 2px 0; }
+    .filter-chip { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; margin-bottom: 8px; font-size: 8px; color: #334155; }
+    .kpi-grid { display: flex; gap: 6px; margin-bottom: 10px; }
+    .kpi-card { flex: 1; border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px; background: #ffffff; }
+    .kpi-card.green { background: var(--green-bg); border-color: #86efac; }
+    .kpi-label { font-size: 7px; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+    .kpi-value { font-size: 11px; font-weight: 700; color: var(--text); margin-top: 2px; }
+    .kpi-card.green .kpi-label, .kpi-card.green .kpi-value { color: var(--green-text); }
+    .report-table { width: 100%; border-collapse: collapse; border: 1px solid var(--border); table-layout: fixed; }
+    .report-table th, .report-table td { padding: 3px 4px; border: 1px solid var(--border); font-size: 7.4px; word-wrap: break-word; }
+    .report-table thead tr.group-row th { background: #e2f0d9; color: #1e293b; font-weight: 700; text-align: center; }
+    .report-table thead tr.col-row th { background: #f1f5f9; color: #1e293b; font-weight: 700; text-align: center; }
+    .report-table tbody tr:nth-child(even) td { background: var(--bg-alt); }
+    .report-table tbody tr.new-entry td { background: #fff9db !important; }
+    .text-right { text-align: right !important; }
+    .text-left { text-align: left !important; }
+    .total-row td { background: #e8f5e9 !important; font-weight: 700; border-top: 2px solid var(--primary); }
+    .empty-msg { text-align: center; padding: 14px; color: var(--muted); font-style: italic; }
+  </style>
+</head>
+<body>
+  <div class="page-container">
+    <div class="header">
+      <div class="header-left">
+        {{#if logo}}<img src="{{ logo }}" alt="Logo SIRCA" class="header-logo">{{/if}}
+        <div>
+          <p class="fiscal-line">EMPRESA: {{ fiscalHeader.companyName }} &nbsp;|&nbsp; RIF: {{ fiscalHeader.rif }}</p>
+          <p class="fiscal-line">DIRECCIÓN: {{ fiscalHeader.address }}</p>
+          <p class="legal-title">{{ fiscalHeader.legalTitle }}</p>
+        </div>
+      </div>
+      <div class="header-right">
+        <p><strong>{{ headerPeriodLabel }}</strong></p>
+        <p><strong>Almacén:</strong> {{ warehouseLabel }}</p>
+        <p><strong>Generado:</strong> {{ generatedAt }}</p>
+      </div>
+    </div>
+
+    <div class="filter-chip"><strong>Filtros aplicados:</strong> {{ filtersSummary }}</div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Existencia Inicial (Bs)</div>
+        <div class="kpi-value">Bs. {{ kpis.totalOpeningBsFmt }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Entradas del Período (Bs)</div>
+        <div class="kpi-value">Bs. {{ kpis.totalEntriesBsFmt }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Salidas del Período (Bs)</div>
+        <div class="kpi-value">Bs. {{ kpis.totalExitsBsFmt }}</div>
+      </div>
+      <div class="kpi-card green">
+        <div class="kpi-label">Existencia Final (Bs)</div>
+        <div class="kpi-value">Bs. {{ kpis.totalClosingBsFmt }}</div>
+      </div>
+    </div>
+
+    <table class="report-table">
+      <thead>
+        <tr class="group-row">
+          <th colspan="2">ARTÍCULO</th>
+          <th colspan="3">Existencia Inicial</th>
+          <th colspan="3">ENTRADAS</th>
+          <th colspan="3">SALIDAS</th>
+          <th colspan="2">AUTOCONSUMO</th>
+          <th colspan="2">Existencia Final</th>
+        </tr>
+        <tr class="col-row">
+          <th style="width: 7%;">CODIGO</th>
+          <th style="width: 21%;">DESCRIPCIÓN</th>
+          <th style="width: 4.5%;">Cant.</th>
+          <th style="width: 5.5%;">Costo U</th>
+          <th style="width: 6.5%;">Monto Bs.</th>
+          <th style="width: 4.5%;">Cant.</th>
+          <th style="width: 5.5%;">Costo U</th>
+          <th style="width: 6.5%;">Monto Bs.</th>
+          <th style="width: 4.5%;">Cant.</th>
+          <th style="width: 5.5%;">Costo U</th>
+          <th style="width: 6.5%;">Monto Bs.</th>
+          <th style="width: 4.5%;">Cant</th>
+          <th style="width: 6%;">Monto Bs.</th>
+          <th style="width: 5%;">Cant.</th>
+          <th style="width: 7%;">Monto Bs.</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#if hasRows}}
+          {{#each rows}}
+            <tr class="{{#if this.isNewEntryInPeriod}}new-entry{{/if}}">
+              <td class="text-left">{{ this.code }}</td>
+              <td class="text-left">{{ this.description }}</td>
+              <td class="text-right">{{ this.openingStock }}</td>
+              <td class="text-right">{{ this.openingUnitCostBsFmt }}</td>
+              <td class="text-right">{{ this.openingValueBsFmt }}</td>
+              <td class="text-right">{{ this.entriesQty }}</td>
+              <td class="text-right">{{ this.entriesUnitCostBsFmt }}</td>
+              <td class="text-right">{{ this.entriesValueBsFmt }}</td>
+              <td class="text-right">{{ this.exitsQty }}</td>
+              <td class="text-right">{{ this.exitsUnitCostBsFmt }}</td>
+              <td class="text-right">{{ this.exitsValueBsFmt }}</td>
+              <td class="text-right">{{ this.selfConsumptionQty }}</td>
+              <td class="text-right">{{ this.selfConsumptionValueBsFmt }}</td>
+              <td class="text-right"><strong>{{ this.closingStock }}</strong></td>
+              <td class="text-right"><strong>{{ this.closingValueBsFmt }}</strong></td>
+            </tr>
+          {{/each}}
+          <tr class="total-row">
+            <td class="text-left" colspan="2">TOTALES ({{ kpis.totalLayers }} lote(s) / {{ kpis.totalVariants }} prod.)</td>
+            <td class="text-right">{{ kpis.totalOpeningStock }}</td>
+            <td class="text-right"></td>
+            <td class="text-right">Bs. {{ kpis.totalOpeningBsFmt }}</td>
+            <td class="text-right">{{ kpis.totalEntriesQty }}</td>
+            <td class="text-right"></td>
+            <td class="text-right">Bs. {{ kpis.totalEntriesBsFmt }}</td>
+            <td class="text-right">{{ kpis.totalExitsQty }}</td>
+            <td class="text-right"></td>
+            <td class="text-right">Bs. {{ kpis.totalExitsBsFmt }}</td>
+            <td class="text-right">{{ kpis.totalSelfConsumptionQty }}</td>
+            <td class="text-right">Bs. {{ kpis.totalSelfConsumptionBsFmt }}</td>
+            <td class="text-right">{{ kpis.totalClosingStock }}</td>
+            <td class="text-right">Bs. {{ kpis.totalClosingBsFmt }}</td>
+          </tr>
+        {{else}}
+          <tr><td colspan="15" class="empty-msg">Sin movimientos ni existencias para el rango seleccionado.</td></tr>
+        {{/if}}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>

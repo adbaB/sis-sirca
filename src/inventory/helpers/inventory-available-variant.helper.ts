@@ -44,7 +44,9 @@ export interface AvailableInventoryVariantDto {
   readonly currentStock: number;
   readonly minStock: number;
   readonly unitCost: number;
+  readonly unitCostBs: number;
   readonly salePrice: number | null;
+  readonly salePriceBs: number | null;
   readonly stockStatus: StockAlertLevel;
   readonly nearestExpirationDate: string | null;
   readonly expiringSoon: boolean;
@@ -159,7 +161,10 @@ export function mapToAvailableVariantDto(
     currentStock,
     minStock: roundQuantity(Number(v.minStock)),
     unitCost: Number(v.unitCost),
+    unitCostBs: Number(v.unitCostBs ?? 0),
     salePrice: v.salePrice !== null && v.salePrice !== undefined ? Number(v.salePrice) : null,
+    salePriceBs:
+      v.salePriceBs !== null && v.salePriceBs !== undefined ? Number(v.salePriceBs) : null,
     stockStatus: getVariantStockAlert(currentStock, v.minStock),
     nearestExpirationDate,
     expiringSoon: expirationStatus === 'EXPIRING_SOON' || hasExpiringSoonBatch,

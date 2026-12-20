@@ -95,6 +95,7 @@ describe('inventory-adjustment.helper', () => {
         totalPositiveUnits: 5,
         totalNegativeUnits: 5.5,
         netCostImpact: -2,
+        netCostImpactBs: 0,
       });
     });
   });

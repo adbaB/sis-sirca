@@ -66,6 +66,24 @@ export class InitialBatchInputDto {
   readonly unitCost?: number;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  readonly unitCostBs?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  readonly costPerBoxBs?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  readonly exchangeRate?: number;
+
+  @IsOptional()
   @Transform(({ value }) => trimString(value))
   @IsString()
   @MaxLength(200)

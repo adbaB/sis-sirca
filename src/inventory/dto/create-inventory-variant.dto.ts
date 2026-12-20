@@ -103,12 +103,27 @@ export class CreateInventoryVariantInputDto {
   @Type(() => Number)
   @IsNumber()
   @Min(0)
+  readonly unitCostBs?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
   readonly boxCost?: number;
   @IsOptional()
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   readonly salePrice?: number | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0)
+  readonly salePriceBs?: number | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  readonly exchangeRate?: number;
   @IsOptional()
   @Type(() => Number)
   @IsNumber()

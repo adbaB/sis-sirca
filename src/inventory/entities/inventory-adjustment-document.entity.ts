@@ -86,6 +86,16 @@ export class InventoryAdjustmentDocument {
   })
   netCostImpact: number;
 
+  @Column({
+    type: 'numeric',
+    precision: 16,
+    scale: 2,
+    default: 0,
+    name: 'net_cost_impact_bs',
+    transformer: decimalTransformer,
+  })
+  netCostImpactBs: number;
+
   @Column({ type: 'uuid', name: 'performed_by_user_id' })
   performedByUserId: string;
 

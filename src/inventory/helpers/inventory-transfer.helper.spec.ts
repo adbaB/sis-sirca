@@ -77,6 +77,8 @@ describe('inventory-transfer.helper', () => {
         initialQuantity: 12.5,
         availableQuantity: 12.5,
         unitCost: 3.75,
+        unitCostBs: 0,
+        exchangeRate: null,
         supplierName: 'Droguería Central',
         invoiceReference: 'FAC-99',
         status: InventoryBatchStatus.ACTIVE,
@@ -90,7 +92,7 @@ describe('inventory-transfer.helper', () => {
         { quantity: 4, unitCost: 2.5 },
         { quantity: 2.5, unitCost: 10 },
       ]);
-      expect(summary).toEqual({ totalUnits: 6.5, totalCost: 35 });
+      expect(summary).toEqual({ totalUnits: 6.5, totalCost: 35, totalCostBs: 0 });
     });
   });
 });
