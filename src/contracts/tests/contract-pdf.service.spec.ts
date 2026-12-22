@@ -22,12 +22,13 @@ describe('ContractPdfService', () => {
     advisorCommission: 0,
     excludeFromNextBilling: false,
     affiliationDate: new Date('2026-08-01'),
+    renewalCount: 0,
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
     contractPersons: [
       {
         id: 'cp-1',
-        role: PersonRole.TITULAR,
+        role: PersonRole.AFILIADO,
         isBillingOwner: true,
         person: {
           id: 'p-1',
@@ -105,10 +106,32 @@ describe('ContractPdfService', () => {
         'contract-affiliation',
         expect.objectContaining({
           contractCode: 'SIR-001-00001',
+          isRenewal: false,
           startDateFormatted: '28-06-2026',
           expirationDateFormatted: '31-05-2027',
           advisorCode: 'ADV-001',
           advisorName: 'Asesor Carlos',
+        }),
+      );
+    });
+
+    it('should set isRenewal to true and use startDate for signature date when contract has been renewed (renewalCount > 0)', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        ...mockContract,
+        affiliationDate: new Date('2025-12-09'),
+        startDate: new Date('2026-12-15'),
+        renewalCount: 1,
+      } as unknown as Contract);
+
+      await service.generateContractPdfBuffer('contract-1');
+
+      expect(pdfService.generatePdf).toHaveBeenCalledWith(
+        'contract-affiliation',
+        expect.objectContaining({
+          isRenewal: true,
+          dayNumber: 15,
+          monthText: 'DICIEMBRE',
+          yearNumber: 2026,
         }),
       );
     });
@@ -159,11 +182,11 @@ describe('ContractPdfService', () => {
           beneficiaries: expect.arrayContaining([
             expect.objectContaining({
               name: 'Bebe Perez',
-              age: '3 MESES',
+              age: '3 M',
             }),
             expect.objectContaining({
               name: 'Abuelo Perez',
-              age: '84 AÑOS',
+              age: '84 A',
             }),
           ]),
           beneficiariesRow: expect.arrayContaining([
@@ -248,7 +271,7 @@ describe('ContractPdfService', () => {
           beneficiaries: expect.arrayContaining([
             expect.objectContaining({
               name: 'Bebe Nuevo',
-              age: '3 MESES',
+              age: '3 M',
             }),
           ]),
           beneficiariesRow: expect.arrayContaining([
@@ -313,13 +336,82 @@ describe('ContractPdfService', () => {
       );
     });
 
-    it('should include titularRow when titular has their own plan assigned', async () => {
+    it('should exclude non-insured titular (role TITULAR) from contractedPlansList, titularRow, and planName even if person has a plan from another contract', async () => {
       contractsRepository.findOne.mockResolvedValue({
         ...mockContract,
         contractPersons: [
           {
             id: 'cp-titular',
             role: PersonRole.TITULAR,
+            isBillingOwner: true,
+            plan: null,
+            person: {
+              id: 'p-titular',
+              name: 'Carlos Titular En Dos Contratos',
+              typeIdentityCard: 'V',
+              identityCard: '12345678',
+              birthDate: new Date('1985-05-10'),
+              // Plan inherited on Person entity from another contract where Carlos IS insured
+              plan: { id: 'plan-other', name: 'Plan Otro Contrato', coverage: 20000, amount: 150 },
+            },
+          } as unknown as NonNullable<Contract['contractPersons']>[0],
+          {
+            id: 'cp-beneficiary',
+            role: PersonRole.AFILIADO,
+            relationship: 'HIJO',
+            plan: { id: 'plan-beneficiary', name: 'Plan Dorado', coverage: 10000, amount: 80 },
+            person: {
+              id: 'p-beneficiary',
+              name: 'Hijo Beneficiario',
+              typeIdentityCard: 'V',
+              identityCard: '87654321',
+              birthDate: new Date('2015-01-01'),
+            },
+          } as unknown as NonNullable<Contract['contractPersons']>[0],
+        ],
+      } as unknown as Contract);
+
+      await service.generateContractPdfBuffer('contract-1');
+
+      expect(pdfService.generatePdf).toHaveBeenCalledWith(
+        'contract-affiliation',
+        expect.objectContaining({
+          planName: 'Plan Dorado',
+          titularRow: null,
+          contractedPlansList: [
+            {
+              name: 'PLAN DORADO',
+              count: 1,
+              coverage: '10,000.00',
+              unitCost: '80.00',
+              totalCost: '80.00',
+            },
+          ],
+          beneficiaries: [
+            expect.objectContaining({
+              name: 'Hijo Beneficiario',
+              planName: 'Plan Dorado',
+            }),
+          ],
+          beneficiariesRow: [
+            expect.objectContaining({
+              name: 'Hijo Beneficiario',
+              planName: 'Plan Dorado',
+              coverage: '10,000.00',
+              monthlyCost: '80.00',
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('should include titularRow and contractedPlansList when titular is insured (role AFILIADO + isBillingOwner)', async () => {
+      contractsRepository.findOne.mockResolvedValue({
+        ...mockContract,
+        contractPersons: [
+          {
+            id: 'cp-titular',
+            role: PersonRole.AFILIADO,
             isBillingOwner: true,
             plan: { id: 'plan-titular', name: 'Plan Platino', coverage: 15000, amount: 120 },
             person: {
@@ -344,6 +436,15 @@ describe('ContractPdfService', () => {
             coverage: '15,000.00',
             monthlyCost: '120.00',
           }),
+          contractedPlansList: [
+            {
+              name: 'PLAN PLATINO',
+              count: 1,
+              coverage: '15,000.00',
+              unitCost: '120.00',
+              totalCost: '120.00',
+            },
+          ],
         }),
       );
     });

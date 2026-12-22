@@ -71,6 +71,7 @@ export interface ContractPersonAgeDetail {
 
 export interface FormatContractPersonAgeOptions {
   withUnitForYears?: boolean;
+  compactUnit?: boolean;
   referenceDate?: Date | string | DateTime | null;
 }
 
@@ -132,10 +133,13 @@ export function getContractPersonAge(
 
 /**
  * Formats a person's age for contract documents.
- * - When the person is under 1 year old (months of born): "X MESES" or "1 MES"
- * - When the person is 1 year old or older:
- *    - withUnitForYears === true: "1 AÑO" or "X AÑOS"
- *    - withUnitForYears === false: "X"
+ * - When compactUnit === true:
+ *    - Under 1 year old: "X M"
+ *    - 1 year old or older: "X A"
+ * - When compactUnit is false/omitted:
+ *    - Under 1 year old: "X MESES" or "1 MES"
+ *    - 1 year old or older with withUnitForYears === true: "1 AÑO" or "X AÑOS"
+ *    - 1 year old or older with withUnitForYears === false: "X"
  * - When birthDate is null, undefined, or invalid: "-"
  */
 export function formatContractPersonAge(
@@ -144,6 +148,10 @@ export function formatContractPersonAge(
 ): string {
   if (!birthDate) return '-';
   const detail = getContractPersonAgeDetail(birthDate, options?.referenceDate);
+
+  if (options?.compactUnit) {
+    return detail.isMonthsOld ? `${detail.months} M` : `${detail.years} A`;
+  }
 
   if (detail.isMonthsOld) {
     return `${detail.months} ${detail.months === 1 ? 'MES' : 'MESES'}`;

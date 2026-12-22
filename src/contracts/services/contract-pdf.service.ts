@@ -109,8 +109,8 @@ export class ContractPdfService {
 
       const titularData = this.buildTitularData(titularCp);
 
-      // Find primary plan
-      const primaryPlanCp = fullContract.contractPersons.find((cp) => cp.plan || cp.person?.plan);
+      // Find primary plan exclusively from insured members (AFILIADO)
+      const primaryPlanCp = affiliateCps.find((cp) => cp.plan || cp.person?.plan);
       const contractPlan = primaryPlanCp?.plan || primaryPlanCp?.person?.plan || null;
       const planName = contractPlan?.name || '';
 
@@ -123,14 +123,19 @@ export class ContractPdfService {
         titularCp,
         contractPlan,
       );
-      const contractedPlansList = this.buildContractedPlansList(fullContract.contractPersons);
+      const contractedPlansList = this.buildContractedPlansList(affiliateCps);
       const allMembers = this.buildAllMembers(fullContract.contractPersons);
+
+      const isRenewal = (fullContract.renewalCount ?? 0) > 0;
+      const signatureDate = isRenewal
+        ? fullContract.startDate || fullContract.affiliationDate
+        : fullContract.affiliationDate;
 
       const {
         day: dayNumber,
         monthIndex,
         year: yearNumber,
-      } = getCalendarDateComponents(fullContract.affiliationDate || getCaracasTodayJSDate());
+      } = getCalendarDateComponents(signatureDate || getCaracasTodayJSDate());
       const dayText = SPANISH_DAYS[dayNumber] || String(dayNumber);
       const monthText = MONTH_NAMES_ES[monthIndex].toUpperCase();
 
@@ -148,6 +153,7 @@ export class ContractPdfService {
 
       const pdfData: ContractPdfTemplateData = {
         contractCode: fullContract.code,
+        isRenewal,
         affiliationDateFormatted: formatContractDate(fullContract.affiliationDate),
         startDateFormatted,
         expirationDateFormatted,
@@ -230,14 +236,7 @@ export class ContractPdfService {
     contractPlan?: Plan | null,
   ): BeneficiaryPdfRow[] {
     const beneficiariesCps = affiliateCps.filter((cp) => !isSamePerson(cp, titularCp));
-    const beneficiariesList =
-      beneficiariesCps.length > 0
-        ? beneficiariesCps
-        : affiliateCps.length > 0
-          ? affiliateCps
-          : titularCp && (titularCp.plan || titularCp.person?.plan)
-            ? [titularCp]
-            : [];
+    const beneficiariesList = beneficiariesCps.length > 0 ? beneficiariesCps : affiliateCps;
 
     return beneficiariesList
       .filter((cp) => Boolean(cp.person))
@@ -259,7 +258,7 @@ export class ContractPdfService {
           relationship: cp.relationship || (isTitular ? 'TITULAR' : '-'),
           birthDateFormatted: formatContractDate(person.birthDate),
           age: formatContractPersonAge(person.birthDate, {
-            withUnitForYears: true,
+            compactUnit: true,
           }),
           genderLabel: person.gender === true ? 'M' : person.gender === false ? 'F' : '-',
           weight: person.weight || '-',
@@ -313,6 +312,7 @@ export class ContractPdfService {
 
   private buildTitularRow(titularCp: ContractPerson | undefined): TitularSummaryRow | null {
     if (!titularCp || !titularCp.person) return null;
+    if (titularCp.role === PersonRole.TITULAR) return null;
     const titularPlan = titularCp.plan || titularCp.person?.plan;
     if (!titularPlan) return null;
     return {
@@ -369,6 +369,9 @@ export class ContractPdfService {
     >();
 
     for (const cp of contractPersons) {
+      if (cp.role !== PersonRole.AFILIADO) {
+        continue;
+      }
       const plan = cp.plan || cp.person?.plan;
       if (plan) {
         const planName = plan.name.toUpperCase();

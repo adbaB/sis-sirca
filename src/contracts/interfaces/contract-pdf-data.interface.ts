@@ -76,6 +76,7 @@ export interface ContractMember {
 export interface ContractPdfTemplateData {
   [key: string]: unknown;
   contractCode: string;
+  isRenewal: boolean;
   affiliationDateFormatted: string;
   startDateFormatted?: string;
   expirationDateFormatted?: string;
