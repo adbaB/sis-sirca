@@ -35,12 +35,22 @@ describe('eventuality-consumption-merge.helper', () => {
         sourceType: ExtractionSourceType.SIRCA_INVENTORY,
         status: ExtractionStatus.ADDED,
       },
+      {
+        id: 'fixed-1',
+        sourceType: ExtractionSourceType.FIXED_CHARGE,
+        status: ExtractionStatus.ADDED,
+      },
     ] as unknown as EventualityExtractionDetail[];
 
     const result = partitionConsumptionItemsForOcrReplace(existing);
 
     expect(result.replaceableOcrIds).toEqual(['ocr-1']);
-    expect(result.preservedItems.map((i) => i.id)).toEqual(['manual-1', 'study-1', 'sirca-1']);
+    expect(result.preservedItems.map((i) => i.id)).toEqual([
+      'manual-1',
+      'study-1',
+      'sirca-1',
+      'fixed-1',
+    ]);
   });
 
   it('builds OCR payloads with explicit ExtractionSourceType.OCR', () => {

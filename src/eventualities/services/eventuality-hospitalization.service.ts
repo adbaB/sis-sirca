@@ -22,6 +22,7 @@ import {
 } from '../entities/eventuality-service-request.entity';
 import { HospitalizationEligibilityWarning } from '../helpers/eventuality-hospitalization.helper';
 import { sendHospitalizationRequestAlert } from '../helpers/eventuality-hospitalization-notifier.helper';
+import { applyFixedChargesInTx } from '../helpers/eventuality-fixed-charges-tx.helper';
 import {
   evaluateServiceEligibility,
   formatEligibilityRejectionMessage,
@@ -65,6 +66,11 @@ export class EventualityHospitalizationService {
       dto.medicalServiceId,
     );
     const saved = await this.saveHospitalizationEventuality(em, cp, period.id, dto);
+    await applyFixedChargesInTx(em, {
+      eventuality: saved,
+      coveragePeriodService: this.coveragePeriodService,
+      lockCoverage: false,
+    });
     await this.convertLinkedServiceRequests(em, saved.id, dto.serviceRequestIds);
 
     registerPostCommitHook(() =>

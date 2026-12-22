@@ -249,6 +249,56 @@ describe('EventualityFinalizationService', () => {
     expect(updated.extractionDetails![0].medicalServiceId).toBe('srv-1');
   });
 
+  it('preserves FIXED_CHARGE sourceType when editing a fixed charge item in updateExtractionDetails', async () => {
+    const evt = {
+      id: 'evt-fc-edit',
+      type: EventualityType.EMERGENCY,
+      status: EventualityStatus.CLINIC_PROCESS,
+      appliedFactor: 2.0,
+      coveragePeriodId: 'period-1',
+      reservedCoverageAmount: 40,
+    } as Eventuality;
+
+    repos.set(Eventuality, {
+      findOne: vi.fn().mockResolvedValue(evt),
+      save: vi.fn(async (d) => d),
+    });
+    repos.set(EventualityExtractionDetail, {
+      find: vi.fn().mockResolvedValue([
+        {
+          id: 'fc-row-1',
+          sourceType: ExtractionSourceType.FIXED_CHARGE,
+          category: ConsumptionCategory.SERVICIO,
+          itemName: 'Derecho de sala',
+          quantity: 1,
+          unitCost: 20,
+          totalCost: 20,
+          calculatedSalePrice: 40,
+          status: ExtractionStatus.ADDED,
+        },
+      ]),
+      delete: vi.fn().mockResolvedValue({ affected: 1 }),
+      create: vi.fn((d) => d),
+      save: vi.fn(async (d) => d),
+    });
+
+    const updated = await service.updateExtractionDetails('evt-fc-edit', {
+      items: [
+        {
+          id: 'fc-row-1',
+          itemName: 'Derecho de sala ajustado',
+          quantity: 1,
+          unitCost: 30,
+          category: ConsumptionCategory.SERVICIO,
+        },
+      ],
+    });
+
+    expect(updated.extractionDetails![0].sourceType).toBe(ExtractionSourceType.FIXED_CHARGE);
+    expect(updated.totalCost).toBe(30);
+    expect(updated.reservedCoverageAmount).toBe(60);
+  });
+
   it('transitions STUDY from SCHEDULED to UNDER_ADMIN_REVIEW on updateExtractionDetails', async () => {
     const evt = {
       id: 'evt-study-2',

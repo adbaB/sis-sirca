@@ -10,6 +10,7 @@ import { Eventuality, EventualityStatus, EventualityType } from '../entities/eve
 import { EventualityServiceRequest } from '../entities/eventuality-service-request.entity';
 import { ServiceFrequencyService } from '../services/service-frequency.service';
 import { buildStudyPreloadSpecs } from './eventuality-study.helper';
+import { applyFixedChargesInTx } from './eventuality-fixed-charges-tx.helper';
 import {
   loadActiveStudyAffiliation,
   markStudyRequestsConvertedInTx,
@@ -148,6 +149,11 @@ export async function createDerivedStudyOrChildEventualityInTx(
   });
 
   await savePreloadedStudyDetails(input.em, savedChild.id, preloadSpecs);
+  await applyFixedChargesInTx(input.em, {
+    eventuality: savedChild,
+    coveragePeriodService: input.coveragePeriodService,
+    lockCoverage: true,
+  });
   await markStudyRequestsConvertedInTx(input.em, input.requests, savedChild.id);
 
   savedChild.person = person;

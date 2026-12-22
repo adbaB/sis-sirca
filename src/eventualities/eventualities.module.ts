@@ -15,6 +15,7 @@ import { EventualityProviderInvoice } from './entities/eventuality-provider-invo
 import { EventualityTreatmentItem } from './entities/eventuality-treatment-item.entity';
 import { EventualityServiceRequest } from './entities/eventuality-service-request.entity';
 import { EventualityInterconsultation } from './entities/eventuality-interconsultation.entity';
+import { EventualityTypeFixedCharge } from './entities/eventuality-type-fixed-charge.entity';
 import { Doctor } from '../doctors/entities/doctor.entity';
 import { MedicalService } from '../plans/entities/medical-service.entity';
 import { DoctorsModule } from '../doctors/doctors.module';
@@ -31,6 +32,7 @@ import { EventualityConsumptionController } from './controllers/eventuality-cons
 import { EventualityInventoryController } from './controllers/eventuality-inventory.controller';
 import { EventualityCancellationController } from './controllers/eventuality-cancellation.controller';
 import { EventualityContractController } from './controllers/eventuality-contract.controller';
+import { EventualityFixedChargeController } from './controllers/eventuality-fixed-charge.controller';
 import { EventualitiesService } from './services/eventualities.service';
 import { EventualityHospitalizationService } from './services/eventuality-hospitalization.service';
 import { EventualityBookingService } from './services/eventuality-booking.service';
@@ -50,6 +52,7 @@ import { EventualityInterconsultationService } from './services/eventuality-inte
 import { ClinicalDictationService } from './services/clinical-dictation.service';
 import { EventualityCancellationService } from './services/eventuality-cancellation.service';
 import { EventualityContractOverviewService } from './services/eventuality-contract-overview.service';
+import { EventualityFixedChargeService } from './services/eventuality-fixed-charge.service';
 import { PdfModule } from '../pdf/pdf.module';
 import { ChatbotModule } from '../chatbot/chatbot.module';
 import { ExchangeRateModule } from '../exchange-rate/exchange-rate.module';
@@ -67,6 +70,7 @@ import { NursingModule } from '../nursing/nursing.module';
       EventualityTreatmentItem,
       EventualityServiceRequest,
       EventualityInterconsultation,
+      EventualityTypeFixedCharge,
       Doctor,
       MedicalService,
       Person,
@@ -97,6 +101,7 @@ import { NursingModule } from '../nursing/nursing.module';
     EventualityInventoryController,
     EventualityCancellationController,
     EventualityContractController,
+    EventualityFixedChargeController,
     EventualitiesController,
   ],
   providers: [
@@ -119,6 +124,7 @@ import { NursingModule } from '../nursing/nursing.module';
     ClinicalDictationService,
     EventualityCancellationService,
     EventualityContractOverviewService,
+    EventualityFixedChargeService,
   ],
   exports: [
     EventualitiesService,
@@ -140,6 +146,7 @@ import { NursingModule } from '../nursing/nursing.module';
     ClinicalDictationService,
     EventualityCancellationService,
     EventualityContractOverviewService,
+    EventualityFixedChargeService,
     TypeOrmModule,
   ],
 })

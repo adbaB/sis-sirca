@@ -26,6 +26,7 @@ import {
   savePreloadedStudyDetails,
   validateStudyServicesAndFrequency,
 } from '../helpers/eventuality-study-persistence.helper';
+import { applyFixedChargesInTx } from '../helpers/eventuality-fixed-charges-tx.helper';
 import { EventualityHospitalizationService } from './eventuality-hospitalization.service';
 import { ServiceFrequencyService } from './service-frequency.service';
 
@@ -103,6 +104,11 @@ export class EventualityStudyService {
         buildStudyPreloadSpecs([], srvById, validatedServices, ctx.appliedFactor),
       );
     }
+    await applyFixedChargesInTx(em, {
+      eventuality: saved,
+      coveragePeriodService: this.coveragePeriodService,
+      lockCoverage: true,
+    });
     return saved;
   }
 

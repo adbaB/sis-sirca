@@ -3,6 +3,7 @@ import type { EventualityConsultationController } from '../../eventualities/cont
 import type { EventualityConsumptionController } from '../../eventualities/controllers/eventuality-consumption.controller';
 import type { EventualityHospitalizationController } from '../../eventualities/controllers/eventuality-hospitalization.controller';
 import type { EventualityInventoryController } from '../../eventualities/controllers/eventuality-inventory.controller';
+import type { EventualityFixedChargeController } from '../../eventualities/controllers/eventuality-fixed-charge.controller';
 import { AUDIT_MODULES } from '../interfaces/audit-log.interface';
 import { defineControllerCatalog, type AuditCatalogEntries } from './audit-catalog.types';
 
@@ -208,6 +209,31 @@ export const EVENTUALITIES_AUDIT_CATALOG: AuditCatalogEntries = [
       entityType: 'Eventuality',
       entityIdParam: 'id',
       isClinical: true,
+    },
+  }),
+  ...defineControllerCatalog<EventualityFixedChargeController>('EventualityFixedChargeController', {
+    create: {
+      module: M.EVENTUALITIES,
+      action: 'EVENTUALITY_FIXED_CHARGE_CREATE',
+      label: 'Creó cargo fijo por tipo de eventualidad',
+      entityType: 'EventualityTypeFixedCharge',
+      isClinical: false,
+    },
+    update: {
+      module: M.EVENTUALITIES,
+      action: 'EVENTUALITY_FIXED_CHARGE_UPDATE',
+      label: 'Actualizó cargo fijo por tipo de eventualidad',
+      entityType: 'EventualityTypeFixedCharge',
+      entityIdParam: 'id',
+      isClinical: false,
+    },
+    remove: {
+      module: M.EVENTUALITIES,
+      action: 'EVENTUALITY_FIXED_CHARGE_DELETE',
+      label: 'Eliminó cargo fijo por tipo de eventualidad',
+      entityType: 'EventualityTypeFixedCharge',
+      entityIdParam: 'id',
+      isClinical: false,
     },
   }),
 ];

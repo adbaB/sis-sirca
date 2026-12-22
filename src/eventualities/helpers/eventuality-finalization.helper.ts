@@ -155,8 +155,9 @@ export function buildUpdatedExtractionPayloads(
       status: itemStatus,
       sourceType:
         prev?.sourceType ??
-        (it.sourceType === ExtractionSourceType.OCR
-          ? ExtractionSourceType.OCR
+        (it.sourceType === ExtractionSourceType.OCR ||
+        it.sourceType === ExtractionSourceType.FIXED_CHARGE
+          ? it.sourceType
           : ExtractionSourceType.MANUAL),
       cutoffDate:
         it.cutoffDate !== undefined

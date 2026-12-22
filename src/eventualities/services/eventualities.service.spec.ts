@@ -961,8 +961,9 @@ describe('EventualitiesService - Emergencias', () => {
       expect(approved.claimNumber).not.toContain('-');
       expect(approved.approvedBy).toBe('admin-user');
       expect(approved.approvedAt).toBeInstanceOf(Date);
-      expect(coveragePeriodService.lockCoverageAmount).toHaveBeenCalledWith(
+      expect(coveragePeriodService.updateLockedCoverageWithCap).toHaveBeenCalledWith(
         'period-1',
+        0,
         660,
         expect.anything(),
       );

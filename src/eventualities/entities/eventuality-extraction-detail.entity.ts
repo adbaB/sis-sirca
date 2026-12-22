@@ -33,6 +33,7 @@ export enum ExtractionSourceType {
   OCR = 'OCR',
   MANUAL = 'MANUAL',
   SIRCA_INVENTORY = 'SIRCA_INVENTORY',
+  FIXED_CHARGE = 'FIXED_CHARGE',
 }
 
 @Entity('eventuality_extraction_details')
@@ -45,7 +46,10 @@ export enum ExtractionSourceType {
 @Index('IDX_eed_returned_by_user_id', ['returnedByUserId'])
 @Check('CHK_eed_category', `"category" IN ('MEDICAMENTO', 'MATERIAL', 'SERVICIO')`)
 @Check('CHK_eed_status', `"status" IN ('EXTRACTED', 'EDITED', 'ADDED', 'REMOVED')`)
-@Check('CHK_eed_source_type', `"source_type" IN ('OCR', 'MANUAL', 'SIRCA_INVENTORY')`)
+@Check(
+  'CHK_eed_source_type',
+  `"source_type" IN ('OCR', 'MANUAL', 'SIRCA_INVENTORY', 'FIXED_CHARGE')`,
+)
 @Check('CHK_eed_quantity', '"quantity" > 0')
 @Check('CHK_eed_returned_qty', '"returned_quantity" >= 0 AND "returned_quantity" <= "quantity"')
 @Check('CHK_eed_unit_cost', '"unit_cost" >= 0')

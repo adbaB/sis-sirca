@@ -19,6 +19,7 @@ import {
   collectConsultationServiceIds,
   createConsultationInitialArtifacts,
 } from '../helpers/consultation-artifacts.helper';
+import { applyFixedChargesInTx } from '../helpers/eventuality-fixed-charges-tx.helper';
 import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
 import { ConsultationFairnessService } from './consultation-fairness.service';
 import { ServiceFrequencyService } from './service-frequency.service';
@@ -108,6 +109,11 @@ export class EventualityConsultationService {
     );
 
     await createConsultationInitialArtifacts(em, saved, doctor, dto, preloadItem);
+    await applyFixedChargesInTx(em, {
+      eventuality: saved,
+      coveragePeriodService: this.coveragePeriodService,
+      lockCoverage: true,
+    });
     saved.person = cp.person;
     saved.contractPerson = cp;
     saved.coveragePeriod = period;

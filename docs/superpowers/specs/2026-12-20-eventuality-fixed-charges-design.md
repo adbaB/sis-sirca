@@ -13,7 +13,7 @@ Permitir configurar una lista ordenada de **cargos fijos** (`EventualityTypeFixe
 ---
 
 ## 2. Decisiones de Diseño Aprobadas
-1. **Naturaleza del ítem:** Plantillas de Hoja de Consumo (`EventualityExtractionDetail`) configurables con nombre, categoría (`SERVICIO` | `MATERIAL` | `MEDICAMENTO`), cantidad (`NUMERIC(10,3)` > 0), costo unitario USD (`NUMERIC(10,2)` >= 0), vínculo opcional a `MedicalService`, estado `isActive` y orden `sortOrder`. **No descuentan stock** de inventario SIRCA.
+1. **Naturaleza del ítem:** Plantillas de Hoja de Consumo (`EventualityExtractionDetail`) configurables seleccionando obligatoriamente un **Servicio Médico del catálogo** (`MedicalService`), con categoría (`SERVICIO` | `MATERIAL` | `MEDICAMENTO`), cantidad (`NUMERIC(10,3)` > 0), costo unitario USD (`NUMERIC(10,2)` >= 0, inicializado desde el baremo), estado `isActive` y orden `sortOrder`. **No descuentan stock** de inventario SIRCA.
 2. **Impacto en cobertura:** Igual que el resto de la Hoja de Consumo (`totalCost = round2(quantity * unitCost)`, `calculatedSalePrice = round2(totalCost * appliedFactor)`).
 3. **Momento de carga y cobertura:**
    - Se inyectan al crear la eventualidad en **todos** los puntos de apertura (`createEmergency`, `requestHospitalization`, `createAps`, `scheduleConsultation`, `createGeneralEventuality`, `createFromRequests`, `createStudyLinkedToConsultation`).
@@ -65,7 +65,7 @@ Tabla: `eventuality_type_fixed_charges`
 | :--- | :--- | :--- | :--- |
 | `id` | `UUID` | PK (`uuid_generate_v4()`) | `id: string` |
 | `eventuality_type` | `VARCHAR(30)` | `NOT NULL`, `CHECK IN ('EMERGENCY','HOSPITALIZATION','APS','CONSULTATION','STUDY')` | `eventualityType: EventualityType` |
-| `medical_service_id` | `UUID` | `NULL`, FK `FK_etfc_medical_service` → `medical_services(id)` `ON DELETE SET NULL` | `medicalServiceId?: string \| null` |
+| `medical_service_id` | `UUID` | `NOT NULL`, FK `FK_etfc_medical_service` → `medical_services(id)` `ON DELETE RESTRICT` | `medicalServiceId: string` |
 | `category` | `VARCHAR(30)` | `NOT NULL`, `CHECK IN ('MEDICAMENTO','MATERIAL','SERVICIO')` | `category: ConsumptionCategory` |
 | `item_name` | `TEXT` | `NOT NULL` | `itemName: string` |
 | `quantity` | `NUMERIC(10, 3)` | `NOT NULL`, default `1.000`, `CHECK > 0` | `quantity: number` |

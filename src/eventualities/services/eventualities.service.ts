@@ -62,6 +62,11 @@ import {
   attachPendingExternalRequestsCount,
 } from '../helpers/eventuality-pending-requests.helper';
 import { assertServiceCoveredForAffiliation } from '../helpers/service-eligibility.helper';
+import { summarizeFixedChargesCost } from '../helpers/eventuality-fixed-charges.helper';
+import {
+  applyFixedChargesInTx,
+  loadActiveFixedChargesInTx,
+} from '../helpers/eventuality-fixed-charges-tx.helper';
 import { CreateEmergencyDto } from '../dto/create-emergency.dto';
 import { CreateHospitalizationDto } from '../dto/create-hospitalization.dto';
 import { UploadConsumptionSheetDto } from '../dto/upload-consumption-sheet.dto';
@@ -205,7 +210,11 @@ export class EventualitiesService {
       );
       const appliedFactor = planFactor ?? globalFactor;
 
-      // 7. Determinar monto a bloquear y evaluar umbral de alerta
+      // 7. Determinar monto a bloquear y evaluar umbral de alerta (incluyendo cargos fijos del tipo)
+      const fixedCharges = await loadActiveFixedChargesInTx(manager, EventualityType.EMERGENCY);
+      const fixedChargesCoverage = Number(
+        (summarizeFixedChargesCost(fixedCharges) * appliedFactor).toFixed(2),
+      );
       const estimatedCost = Number(dto.estimatedCost || 0);
       const estimatedCoverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
 
@@ -213,7 +222,8 @@ export class EventualitiesService {
       const consumedCoverage = Number(period.consumedCoverage) || 0;
       const reservedCoverage = Number(period.reservedCoverage) || 0;
       const currentConsumption = consumedCoverage + reservedCoverage;
-      const projectedConsumption = currentConsumption + estimatedCoverageToLock;
+      const projectedConsumption =
+        currentConsumption + estimatedCoverageToLock + fixedChargesCoverage;
       const projectedPercentage =
         initialCoverage > 0
           ? Number(((projectedConsumption / initialCoverage) * 100).toFixed(2))
@@ -264,6 +274,12 @@ export class EventualitiesService {
       });
 
       const saved = await manager.getRepository(Eventuality).save(eventuality);
+      await applyFixedChargesInTx(manager, {
+        eventuality: saved,
+        coveragePeriodService: this.coveragePeriodService,
+        preloadedCharges: fixedCharges,
+        lockCoverage: !requiresApproval,
+      });
       saved.person = person;
       saved.contractPerson = cp;
       saved.coveragePeriod = period;
@@ -1011,19 +1027,21 @@ export class EventualitiesService {
         eventuality.coveragePeriodId = targetPeriod.id;
       }
 
-      // Bloquear cobertura estimada si existe
+      // Bloquear cobertura estimada (incluyendo cargos fijos) con tope disponible
       const estimatedCost = Number(eventuality.totalCost || 0);
       const appliedFactor = Number(eventuality.appliedFactor || 1);
       const coverageToLock = Number((estimatedCost * appliedFactor).toFixed(2));
 
       if (coverageToLock > 0) {
-        await this.coveragePeriodService.lockCoverageAmount(
+        const currentReserved = Number(eventuality.reservedCoverageAmount || 0);
+        const { actualLockedAmount } = await this.coveragePeriodService.updateLockedCoverageWithCap(
           eventuality.coveragePeriodId,
+          currentReserved,
           coverageToLock,
           manager,
         );
-        eventuality.reservedCoverageAmount = coverageToLock;
-        eventuality.totalCoverageDeducted = coverageToLock;
+        eventuality.reservedCoverageAmount = actualLockedAmount;
+        eventuality.totalCoverageDeducted = actualLockedAmount;
       }
 
       const claimResult = await generateClaimNumber(manager);
@@ -1314,6 +1332,10 @@ export class EventualitiesService {
       );
       const appliedFactor = planFactor ?? globalFactor;
 
+      const fixedCharges = await loadActiveFixedChargesInTx(manager, EventualityType.APS);
+      const fixedChargesCoverage = Number(
+        (summarizeFixedChargesCost(fixedCharges) * appliedFactor).toFixed(2),
+      );
       const estimatedCost =
         dto.estimatedCost !== undefined
           ? Number(dto.estimatedCost)
@@ -1334,7 +1356,10 @@ export class EventualitiesService {
         initialCoverage > 0
           ? Number(
               (
-                ((consumedCoverage + reservedCoverage + estimatedCoverageToLock) /
+                ((consumedCoverage +
+                  reservedCoverage +
+                  estimatedCoverageToLock +
+                  fixedChargesCoverage) /
                   initialCoverage) *
                 100
               ).toFixed(2),
@@ -1392,6 +1417,12 @@ export class EventualitiesService {
 
       const saved = await manager.getRepository(Eventuality).save(eventuality);
       await createApsDraftMedicalReport(manager, saved, doctorId);
+      await applyFixedChargesInTx(manager, {
+        eventuality: saved,
+        coveragePeriodService: this.coveragePeriodService,
+        preloadedCharges: fixedCharges,
+        lockCoverage: !requiresApproval,
+      });
 
       saved.person = person;
       saved.contractPerson = cp;
