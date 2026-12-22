@@ -4,6 +4,7 @@ import type { EventualityInterconsultationController } from '../../eventualities
 import type { EventualityPdfController } from '../../eventualities/controllers/eventuality-pdf.controller';
 import type { EventualityQueueController } from '../../eventualities/controllers/eventuality-queue.controller';
 import type { NursingOrdersController } from '../../nursing/controllers/nursing-orders.controller';
+import type { NursingVitalSignsController } from '../../nursing/controllers/nursing-vital-signs.controller';
 import { AUDIT_MODULES } from '../interfaces/audit-log.interface';
 import { defineControllerCatalog, type AuditCatalogEntries } from './audit-catalog.types';
 
@@ -129,6 +130,15 @@ export const DOCTORS_NURSING_PDF_AUDIT_CATALOG: AuditCatalogEntries = [
       label: 'Canceló orden de enfermería',
       entityType: 'NursingOrder',
       entityIdParam: 'id',
+      isClinical: true,
+    },
+  }),
+  ...defineControllerCatalog<NursingVitalSignsController>('NursingVitalSignsController', {
+    create: {
+      module: M.NURSING,
+      action: 'NURSING_RECORD_VITAL_SIGNS',
+      label: 'Registró signos vitales de paciente APS',
+      entityType: 'EventualityVitalSigns',
       isClinical: true,
     },
   }),
