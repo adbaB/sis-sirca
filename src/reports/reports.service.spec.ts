@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { In } from 'typeorm';
 import { Invoice } from '../billing/invoices/entities/invoice.entity';
 import { PaymentStatus } from '../billing/payments/entities/payment.entity';
+import { PersonRole } from '../contracts/entities/contract-person.entity';
 import { ContractStatus } from '../contracts/entities/contract.entity';
 import { PdfService } from '../pdf/services/pdf.service';
 import { ReportsService } from './reports.service';
@@ -26,6 +27,7 @@ describe('ReportsService', () => {
       advisor: { name: 'Ana Perez', code: 'ADV-01' },
       contractPersons: [
         {
+          role: PersonRole.AFILIADO,
           isBillingOwner: true,
           person: {
             typeIdentityCard: 'V',
@@ -159,10 +161,113 @@ describe('ReportsService', () => {
         paidAmountBs: 1600,
       });
     });
+
+    it('should count 1 per AFILIADO and 0 for TITULAR across different contract compositions', async () => {
+      const makeCp = (
+        role: PersonRole,
+        isBillingOwner: boolean,
+        idx: number,
+        withPerson = true,
+      ) => ({
+        role,
+        isBillingOwner,
+        person: withPerson
+          ? {
+              typeIdentityCard: 'V',
+              identityCard: String(10000000 + idx),
+              name: `Persona ${role} ${idx}`,
+            }
+          : null,
+      });
+
+      invoiceRepository.find.mockResolvedValue([
+        // 1 TITULAR (0) + 3 AFILIADO (3) => 3
+        buildMockInvoice({
+          id: 'inv-c1',
+          contract: {
+            code: 'CTR-B1',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 90,
+            advisor: null,
+            contractPersons: [
+              makeCp(PersonRole.TITULAR, true, 1),
+              makeCp(PersonRole.AFILIADO, false, 2),
+              makeCp(PersonRole.AFILIADO, false, 3),
+              makeCp(PersonRole.AFILIADO, false, 4),
+            ],
+          },
+        }),
+        // Billing owner is AFILIADO (1) + 2 AFILIADO (2) => 3
+        buildMockInvoice({
+          id: 'inv-c2',
+          contract: {
+            code: 'CTR-B2',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 75,
+            advisor: null,
+            contractPersons: [
+              makeCp(PersonRole.AFILIADO, true, 10),
+              makeCp(PersonRole.AFILIADO, false, 11),
+              makeCp(PersonRole.AFILIADO, false, 12),
+            ],
+          },
+        }),
+        // Only TITULAR => 0
+        buildMockInvoice({
+          id: 'inv-c3',
+          contract: {
+            code: 'CTR-B3',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 0,
+            advisor: null,
+            contractPersons: [makeCp(PersonRole.TITULAR, true, 20)],
+          },
+        }),
+        // 30 AFILIADO + 1 TITULAR => 30
+        buildMockInvoice({
+          id: 'inv-c4',
+          contract: {
+            code: 'CTR-B4',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 600,
+            advisor: null,
+            contractPersons: [
+              makeCp(PersonRole.TITULAR, true, 100),
+              ...Array.from({ length: 30 }, (_, i) => makeCp(PersonRole.AFILIADO, false, 101 + i)),
+            ],
+          },
+        }),
+        // Soft-deleted person (person: null) excluded
+        buildMockInvoice({
+          id: 'inv-c5',
+          contract: {
+            code: 'CTR-B5',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 30,
+            advisor: null,
+            contractPersons: [
+              makeCp(PersonRole.TITULAR, true, 200),
+              makeCp(PersonRole.AFILIADO, false, 201, true),
+              makeCp(PersonRole.AFILIADO, false, 202, false),
+            ],
+          },
+        }),
+      ]);
+
+      const rows = await service.getContractDetailReport(2026, 4);
+
+      expect(rows.map((r) => ({ code: r.contractCode, count: r.beneficiariesCount }))).toEqual([
+        { code: 'CTR-B1', count: 3 },
+        { code: 'CTR-B2', count: 3 },
+        { code: 'CTR-B3', count: 0 },
+        { code: 'CTR-B4', count: 30 },
+        { code: 'CTR-B5', count: 1 },
+      ]);
+    });
   });
 
   describe('generateExcel', () => {
-    it('should include ESTADO CONTRATO column and inactive note when includeInactive is true', async () => {
+    it('should include ESTADO CONTRATO and BENEFICIARIOS columns, inactive note, and grand total sum', async () => {
       invoiceRepository.find.mockResolvedValue([
         buildMockInvoice({
           contract: {
@@ -172,6 +277,7 @@ describe('ReportsService', () => {
             advisor: { name: 'Ana Perez', code: 'ADV-01' },
             contractPersons: [
               {
+                role: PersonRole.TITULAR,
                 isBillingOwner: true,
                 person: {
                   typeIdentityCard: 'V',
@@ -179,9 +285,48 @@ describe('ReportsService', () => {
                   name: 'Pedro Diaz',
                 },
               },
+              {
+                role: PersonRole.AFILIADO,
+                isBillingOwner: false,
+                person: {
+                  typeIdentityCard: 'V',
+                  identityCard: '22222222',
+                  name: 'Luis Diaz',
+                },
+              },
+              {
+                role: PersonRole.AFILIADO,
+                isBillingOwner: false,
+                person: {
+                  typeIdentityCard: 'V',
+                  identityCard: '33333333',
+                  name: 'Sofia Diaz',
+                },
+              },
             ],
           },
           totalAmount: 50,
+        }),
+        buildMockInvoice({
+          id: 'inv-2',
+          contract: {
+            code: 'CTR-011',
+            status: ContractStatus.ACTIVE,
+            monthlyAmount: 30,
+            advisor: null,
+            contractPersons: [
+              {
+                role: PersonRole.AFILIADO,
+                isBillingOwner: true,
+                person: {
+                  typeIdentityCard: 'V',
+                  identityCard: '44444444',
+                  name: 'Elena Ruiz',
+                },
+              },
+            ],
+          },
+          totalAmount: 30,
         }),
       ]);
 
@@ -194,15 +339,23 @@ describe('ReportsService', () => {
 
       expect(String(ws!.getRow(2).getCell(1).value)).toContain('Incluye contratos inactivos');
       expect(ws!.getRow(4).getCell(3).value).toBe('ESTADO CONTRATO');
+      expect(ws!.getRow(4).getCell(4).value).toBe('BENEFICIARIOS');
       expect(ws!.getRow(5).getCell(3).value).toBe('INACTIVO');
-      expect(ws!.getRow(5).getCell(4).value).toBe(50);
-      expect(ws!.getRow(6).getCell(1).value).toBe('TOTAL GENERAL');
-      expect(ws!.getRow(6).getCell(4).value).toBe(50);
+      expect(ws!.getRow(5).getCell(4).value).toBe(2);
+      expect(ws!.getRow(5).getCell(4).numFmt).toBe('#,##0');
+      expect(ws!.getRow(5).getCell(5).value).toBe(50);
+      expect(ws!.getRow(6).getCell(3).value).toBe('ACTIVO');
+      expect(ws!.getRow(6).getCell(4).value).toBe(1);
+      expect(ws!.getRow(6).getCell(5).value).toBe(30);
+      expect(ws!.getRow(7).getCell(1).value).toBe('TOTAL GENERAL');
+      expect(ws!.getRow(7).getCell(4).value).toBe(3);
+      expect(ws!.getRow(7).getCell(4).numFmt).toBe('#,##0');
+      expect(ws!.getRow(7).getCell(5).value).toBe(80);
     });
   });
 
   describe('generatePdf', () => {
-    it('should pass includeInactive and contractStatus fields to pdfService', async () => {
+    it('should pass includeInactive, contractStatus, and beneficiariesCount fields to pdfService', async () => {
       invoiceRepository.find.mockResolvedValue([buildMockInvoice()]);
 
       await service.generatePdf(2026, 4, true);
@@ -218,6 +371,7 @@ describe('ReportsService', () => {
               contractCode: 'CTR-001',
               contractStatus: 'ACTIVO',
               contractStatusClass: 'active',
+              beneficiariesCount: 1,
             }),
           ]),
         }),

@@ -5,6 +5,7 @@ import { In, Repository } from 'typeorm';
 import { PaymentStatus } from '../billing/payments/entities/payment.entity';
 import { Invoice } from '../billing/invoices/entities/invoice.entity';
 import { ContractStatus } from '../contracts/entities/contract.entity';
+import { PersonRole } from '../contracts/entities/contract-person.entity';
 import { PdfService } from '../pdf/services/pdf.service';
 import {
   applyDataCellStyle,
@@ -25,6 +26,7 @@ interface ContractReportRow {
   titular: string;
   contractStatus: string;
   contractStatusClass: string;
+  beneficiariesCount: number;
   monthlyAmount: number;
   totalAmount: number;
   paidAmountUsd: number;
@@ -98,6 +100,12 @@ export class ReportsService {
         ? `${titularCp.person.typeIdentityCard}-${titularCp.person.identityCard} ${titularCp.person.name}`
         : 'Sin titular';
 
+      // Count active beneficiaries (1 per AFILIADO, 0 for TITULAR)
+      const beneficiariesCount = (contract.contractPersons ?? []).reduce(
+        (sum, cp) => sum + (cp.person != null && cp.role === PersonRole.AFILIADO ? 1 : 0),
+        0,
+      );
+
       // Sum completed payments
       const completedPayments = (invoice.payments || []).filter(
         (p) => p.status === PaymentStatus.COMPLETED,
@@ -136,6 +144,7 @@ export class ReportsService {
         titular,
         contractStatus: contractStatusLabelMap[contract.status] || contract.status,
         contractStatusClass: contractStatusClassMap[contract.status] || 'inactive',
+        beneficiariesCount,
         monthlyAmount: Number(contract.monthlyAmount),
         totalAmount: Number(invoice.totalAmount),
         paidAmountUsd,
@@ -159,7 +168,7 @@ export class ReportsService {
     const rows = await this.getContractDetailReport(year, month, includeInactive);
     const monthLabel = MONTH_NAMES_ES[month - 1] || '';
     const { workbook, ws } = createWorkbook('Contratos');
-    const totalCols = 11;
+    const totalCols = 12;
 
     this.renderTitleAndSubheaders(ws, monthLabel, year, totalCols, includeInactive);
     this.renderTableHeaders(ws, totalCols);
@@ -170,14 +179,15 @@ export class ReportsService {
     ws.getColumn(1).width = 18; // Código Contrato
     ws.getColumn(2).width = 35; // Titular
     ws.getColumn(3).width = 18; // Estado Contrato
-    ws.getColumn(4).width = 20; // Monto Mensual
-    ws.getColumn(5).width = 20; // Total Factura
-    ws.getColumn(6).width = 20; // Monto Pagado ($)
-    ws.getColumn(7).width = 20; // Monto Pagado (Bs)
-    ws.getColumn(8).width = 18; // Estado Factura
-    ws.getColumn(9).width = 10; // Pagado
-    ws.getColumn(10).width = 16; // Fecha de Pago
-    ws.getColumn(11).width = 35; // Nombre del Asesor
+    ws.getColumn(4).width = 16; // Beneficiarios
+    ws.getColumn(5).width = 20; // Monto Mensual
+    ws.getColumn(6).width = 20; // Total Factura
+    ws.getColumn(7).width = 20; // Monto Pagado ($)
+    ws.getColumn(8).width = 20; // Monto Pagado (Bs)
+    ws.getColumn(9).width = 18; // Estado Factura
+    ws.getColumn(10).width = 10; // Pagado
+    ws.getColumn(11).width = 16; // Fecha de Pago
+    ws.getColumn(12).width = 35; // Nombre del Asesor
 
     return finishWorkbook(workbook);
   }
@@ -218,6 +228,7 @@ export class ReportsService {
       'CÓDIGO CONTRATO',
       'TITULAR',
       'ESTADO CONTRATO',
+      'BENEFICIARIOS',
       'MONTO MENSUAL ($)',
       'TOTAL FACTURA ($)',
       'MONTO PAGADO ($)',
@@ -239,11 +250,13 @@ export class ReportsService {
     rows: ContractReportRow[],
     totalCols: number,
   ): {
+    beneficiariesCountSum: number;
     monthlyAmountSum: number;
     totalFacturaSum: number;
     paidAmountUsdSum: number;
     paidAmountBsSum: number;
   } {
+    let beneficiariesCountSum = 0;
     let monthlyAmountSum = 0;
     let totalFacturaSum = 0;
     let paidAmountUsdSum = 0;
@@ -254,6 +267,7 @@ export class ReportsService {
         r.contractCode,
         r.titular,
         r.contractStatus,
+        r.beneficiariesCount,
         r.monthlyAmount,
         r.totalAmount,
         r.paidAmountUsd,
@@ -269,22 +283,26 @@ export class ReportsService {
       row.getCell(1).alignment = { horizontal: 'center' };
       row.getCell(2).alignment = { horizontal: 'left' };
       row.getCell(3).alignment = { horizontal: 'center' };
-      row.getCell(4).alignment = { horizontal: 'right' };
-      row.getCell(4).numFmt = '$#,##0.00';
+      row.getCell(4).alignment = { horizontal: 'center' };
+      row.getCell(4).numFmt = '#,##0';
       row.getCell(5).alignment = { horizontal: 'right' };
       row.getCell(5).numFmt = '$#,##0.00';
       row.getCell(6).alignment = { horizontal: 'right' };
       row.getCell(6).numFmt = '$#,##0.00';
       row.getCell(7).alignment = { horizontal: 'right' };
       row.getCell(7).numFmt = '$#,##0.00';
-      row.getCell(8).alignment = { horizontal: 'center' };
+      row.getCell(8).alignment = { horizontal: 'right' };
+      row.getCell(8).numFmt = '$#,##0.00';
       row.getCell(9).alignment = { horizontal: 'center' };
       row.getCell(10).alignment = { horizontal: 'center' };
+      row.getCell(11).alignment = { horizontal: 'center' };
+      row.getCell(12).alignment = { horizontal: 'left' };
 
       for (let c = 1; c <= totalCols; c++) {
         applyDataCellStyle(row.getCell(c));
       }
 
+      beneficiariesCountSum += r.beneficiariesCount;
       monthlyAmountSum += r.monthlyAmount;
       totalFacturaSum += r.totalAmount;
       paidAmountUsdSum += r.paidAmountUsd;
@@ -292,6 +310,7 @@ export class ReportsService {
     }
 
     return {
+      beneficiariesCountSum,
       monthlyAmountSum,
       totalFacturaSum,
       paidAmountUsdSum,
@@ -302,6 +321,7 @@ export class ReportsService {
   private renderGrandTotal(
     ws: ExcelJS.Worksheet,
     sums: {
+      beneficiariesCountSum: number;
       monthlyAmountSum: number;
       totalFacturaSum: number;
       paidAmountUsdSum: number;
@@ -313,6 +333,7 @@ export class ReportsService {
       'TOTAL GENERAL',
       '',
       '',
+      sums.beneficiariesCountSum,
       sums.monthlyAmountSum,
       sums.totalFacturaSum,
       sums.paidAmountUsdSum,
@@ -326,13 +347,15 @@ export class ReportsService {
     grandTotalRow.height = 24;
 
     for (let c = 1; c <= totalCols; c++) {
-      applyGrandTotalStyle(grandTotalRow.getCell(c), c === 1 ? 'left' : 'right');
+      const align = c === 1 ? 'left' : c === 4 ? 'center' : 'right';
+      applyGrandTotalStyle(grandTotalRow.getCell(c), align);
     }
 
-    grandTotalRow.getCell(4).numFmt = '$#,##0.00';
+    grandTotalRow.getCell(4).numFmt = '#,##0';
     grandTotalRow.getCell(5).numFmt = '$#,##0.00';
     grandTotalRow.getCell(6).numFmt = '$#,##0.00';
     grandTotalRow.getCell(7).numFmt = '$#,##0.00';
+    grandTotalRow.getCell(8).numFmt = '$#,##0.00';
   }
 
   async generatePdf(year: number, month: number, includeInactive = false): Promise<Buffer> {

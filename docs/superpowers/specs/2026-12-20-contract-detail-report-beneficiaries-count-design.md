@@ -45,45 +45,46 @@ const beneficiariesCount = (contract.contractPersons ?? []).reduce(
 - Incluir `beneficiariesCount` en el objeto retornado por `getContractDetailReport`.
 
 ### 3.2 Exportación a Excel (`sis-sirca/src/reports/reports.service.ts`)
-- Actualizar `totalCols` de `10` a `11`.
-- Insertar la columna `BENEFICIARIOS` en la **columna 3** (inmediatamente después de `TITULAR`):
+- Actualizar `totalCols` de `11` a `12`.
+- Insertar la columna `BENEFICIARIOS` en la **columna 4** (inmediatamente después de `ESTADO CONTRATO`):
 
 | Col | Encabezado | Ancho | Alineación | Formato |
 |---:|---|---:|---|---|
 | 1 | `CÓDIGO CONTRATO` | 18 | `center` | texto |
 | 2 | `TITULAR` | 35 | `left` | texto |
-| 3 | `BENEFICIARIOS` | 16 | `center` | `#,##0` |
-| 4 | `MONTO MENSUAL ($)` | 20 | `right` | `$#,##0.00` |
-| 5 | `TOTAL FACTURA ($)` | 20 | `right` | `$#,##0.00` |
-| 6 | `MONTO PAGADO ($)` | 20 | `right` | `$#,##0.00` |
-| 7 | `MONTO PAGADO (Bs)` | 20 | `right` | `$#,##0.00` |
-| 8 | `ESTADO FACTURA` | 18 | `center` | texto |
-| 9 | `PAGADO` | 10 | `center` | texto (`Sí`/`No`) |
-| 10 | `FECHA DE PAGO` | 16 | `center` | fecha |
-| 11 | `NOMBRE DEL ASESOR` | 35 | `left` | texto |
+| 3 | `ESTADO CONTRATO` | 18 | `center` | texto |
+| 4 | `BENEFICIARIOS` | 16 | `center` | `#,##0` |
+| 5 | `MONTO MENSUAL ($)` | 20 | `right` | `$#,##0.00` |
+| 6 | `TOTAL FACTURA ($)` | 20 | `right` | `$#,##0.00` |
+| 7 | `MONTO PAGADO ($)` | 20 | `right` | `$#,##0.00` |
+| 8 | `MONTO PAGADO (Bs)` | 20 | `right` | `$#,##0.00` |
+| 9 | `ESTADO FACTURA` | 18 | `center` | texto |
+| 10 | `PAGADO` | 10 | `center` | texto (`Sí`/`No`) |
+| 11 | `FECHA DE PAGO` | 16 | `center` | fecha |
+| 12 | `NOMBRE DEL ASESOR` | 35 | `left` | texto |
 
 - **`renderDataRows`**:
-  - Insertar `r.beneficiariesCount` en la posición 3 de `rowData`.
+  - Insertar `r.beneficiariesCount` en la posición 4 de `rowData`.
   - Acumular y devolver `beneficiariesCountSum` junto a las 4 sumas monetarias existentes.
-  - Actualizar los índices de alineación y `numFmt` para reflejar el desplazamiento de columnas (`3` → `BENEFICIARIOS`, `4..7` → montos, `8..10` → estado/pagado/fecha, `11` → asesor con alineación `left`).
+  - Actualizar los índices de alineación y `numFmt` para reflejar el desplazamiento de columnas (`4` → `BENEFICIARIOS`, `5..8` → montos, `9..11` → estado/pagado/fecha, `12` → asesor con alineación `left`).
 - **`renderGrandTotal`**:
-  - Construir la fila con las 11 columnas completas:
-    `['TOTAL GENERAL', '', sums.beneficiariesCountSum, sums.monthlyAmountSum, sums.totalFacturaSum, sums.paidAmountUsdSum, sums.paidAmountBsSum, '', '', '', '']`.
-  - Mantener el merge de columnas `1–2` para la etiqueta `TOTAL GENERAL`.
+  - Construir la fila con las 12 columnas completas:
+    `['TOTAL GENERAL', '', '', sums.beneficiariesCountSum, sums.monthlyAmountSum, sums.totalFacturaSum, sums.paidAmountUsdSum, sums.paidAmountBsSum, '', '', '', '']`.
+  - Mantener el merge de columnas `1–3` para la etiqueta `TOTAL GENERAL`.
   - Aplicar `applyGrandTotalStyle`:
     - Columna `1`: `'left'`
-    - Columna `3`: `'center'` y `numFmt = '#,##0'`
-    - Resto de columnas: `'right'`, con `numFmt = '$#,##0.00'` en columnas `4–7`.
+    - Columna `4`: `'center'` y `numFmt = '#,##0'`
+    - Resto de columnas: `'right'`, con `numFmt = '$#,##0.00'` en columnas `5–8`.
 
 ### 3.3 Exportación a PDF (`sis-sirca/src/pdf/templates/contract-report.hbs`)
-- En `<thead>`, agregar `<th class="text-center">Beneficiarios</th>` inmediatamente después de `<th>Titular</th>`.
-- En `<tbody>`, agregar `<td class="text-center">{{ beneficiariesCount }}</td>` inmediatamente después de `<td>{{ titular }}</td>`.
+- En `<thead>`, agregar `<th class="text-center">Beneficiarios</th>` inmediatamente después de `<th class="text-center">Estado Contrato</th>`.
+- En `<tbody>`, agregar `<td class="text-center">{{ beneficiariesCount }}</td>` inmediatamente después de la celda de `contractStatus`.
 - No se requiere cambiar la firma ni la llamada de `generatePdf`, ya que `rows` contiene `beneficiariesCount` directamente.
 
 ### 3.4 Frontend (`sirca-front-app/components/dashboard/reports/ReportsPanel.tsx`)
 - Actualizar únicamente el texto descriptivo `longDesc` del elemento `contracts-detail` en `REPORTS` para mencionar la cantidad de beneficiarios:
-  > *"Consolida todos los contratos activos de un mes seleccionado. Muestra el titular principal, cantidad de beneficiarios, monto mensual a pagar, total facturado, montos pagados en USD ($) y bolívares (Bs), estado de la factura (PAGADA/PENDIENTE) y la fecha de conciliación."*
-- Los endpoints (`/reports/contracts/excel` y `/reports/contracts/pdf`) y los filtros no cambian.
+  > *"Consolida los contratos de un mes seleccionado (activos y suspendidos por defecto, con opción de incluir inactivos). Muestra el titular principal, estado del contrato, cantidad de beneficiarios, monto mensual a pagar, total facturado, montos pagados en USD ($) y bolívares (Bs), estado de la factura (PAGADA/PENDIENTE) y la fecha de conciliación."*
+- Los endpoints (`/reports/contracts/excel` y `/reports/contracts/pdf`) y los filtros (`year`, `month`, `includeInactive`) no cambian.
 
 ---
 

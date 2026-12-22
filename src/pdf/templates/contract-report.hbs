@@ -190,6 +190,7 @@
           <th>Código</th>
           <th>Titular</th>
           <th class="text-center">Estado Contrato</th>
+          <th class="text-center">Beneficiarios</th>
           <th class="text-right">Monto Mensual</th>
           <th class="text-right">Total Factura</th>
           <th class="text-right">Pagado ($)</th>
@@ -206,6 +207,7 @@
           <td class="text-center">
             <span class="status-badge contract-{{ contractStatusClass }}">{{ contractStatus }}</span>
           </td>
+          <td class="text-center">{{ beneficiariesCount }}</td>
           <td class="text-right">${{ monthlyAmountFormatted }}</td>
           <td class="text-right">${{ totalAmountFormatted }}</td>
           <td class="text-right">${{ paidAmountUsdFormatted }}</td>
