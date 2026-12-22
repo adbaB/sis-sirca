@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class CreateEventualityTypeFixedCharges1795200000000 implements MigrationInterface {
-  name = 'CreateEventualityTypeFixedCharges1795200000000';
+export class CreateEventualityTypeFixedCharges1797957207805 implements MigrationInterface {
+  name = 'CreateEventualityTypeFixedCharges1797957207805';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`

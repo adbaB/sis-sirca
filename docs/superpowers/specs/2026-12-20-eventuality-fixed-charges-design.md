@@ -85,7 +85,7 @@ Archivo: `src/eventualities/entities/eventuality-extraction-detail.entity.ts`
 - Actualizar `@Check('CHK_eed_source_type', `"source_type" IN ('OCR', 'MANUAL', 'SIRCA_INVENTORY', 'FIXED_CHARGE')"`)`.
 
 ### 4.3 Migración
-Archivo: `src/database/migrations/1795200000000-CreateEventualityTypeFixedCharges.ts`
+Archivo: `src/database/migrations/1797957207805-CreateEventualityTypeFixedCharges.ts`
 - `up()`:
   1. Crea la tabla `eventuality_type_fixed_charges` con todos los `CHECK`, FK e índices.
   2. Elimina y recrea `CHK_eed_source_type` en `eventuality_extraction_details` agregando `'FIXED_CHARGE'`.

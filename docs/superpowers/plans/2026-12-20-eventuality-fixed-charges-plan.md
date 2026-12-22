@@ -7,7 +7,7 @@
 ## Fase 1: Entidad, Enum y Migración de Base de Datos (Backend)
 1. Crear `src/eventualities/entities/eventuality-type-fixed-charge.entity.ts` con tabla `eventuality_type_fixed_charges`, `NUMERIC(10,3)` / `NUMERIC(10,2)` con `decimalTransformer`, `FK_etfc_medical_service`, índices `IDX_etfc_type_active_sort` y `IDX_etfc_medical_service_id`, y constraints `CHECK`.
 2. Extender `ExtractionSourceType` en `src/eventualities/entities/eventuality-extraction-detail.entity.ts` con `FIXED_CHARGE = 'FIXED_CHARGE'` y actualizar `@Check('CHK_eed_source_type', ...)`.
-3. Crear migración `src/database/migrations/1795200000000-CreateEventualityTypeFixedCharges.ts` con `up()` y `down()` reversibles de forma segura.
+3. Crear migración `src/database/migrations/1797957207805-CreateEventualityTypeFixedCharges.ts` con `up()` y `down()` reversibles de forma segura.
 
 ## Fase 2: Helpers Puros y Transaccionales (TDD)
 1. Escribir tests primero en `src/eventualities/helpers/eventuality-fixed-charges.helper.spec.ts` y crear `src/eventualities/helpers/eventuality-fixed-charges.helper.ts` (`calculateFixedChargeLineTotal`, `summarizeFixedChargesCost`, `buildFixedChargeExtractionPayloads`).
