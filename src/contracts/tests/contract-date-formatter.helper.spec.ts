@@ -200,6 +200,33 @@ describe('contract-date-formatter.helper', () => {
       expect(formatted).toBe('25 AÑOS');
     });
 
+    it('should format compact units as "X A" for years and "X M" for months', () => {
+      expect(
+        formatContractPersonAge('2001-01-01', {
+          referenceDate: '2026-09-30',
+          compactUnit: true,
+        }),
+      ).toBe('25 A');
+      expect(
+        formatContractPersonAge('2025-09-15', {
+          referenceDate: '2026-09-30',
+          compactUnit: true,
+        }),
+      ).toBe('1 A');
+      expect(
+        formatContractPersonAge('2026-06-15', {
+          referenceDate: '2026-09-30',
+          compactUnit: true,
+        }),
+      ).toBe('3 M');
+      expect(
+        formatContractPersonAge('2026-08-15', {
+          referenceDate: '2026-09-30',
+          compactUnit: true,
+        }),
+      ).toBe('1 M');
+    });
+
     it('should default withUnitForYears to true when options or withUnitForYears not specified', () => {
       const formatted = formatContractPersonAge('2001-01-01', {
         referenceDate: '2026-09-30',

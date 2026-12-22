@@ -86,6 +86,13 @@ export class Contract {
   expirationDate?: Date | null;
 
   @Column({
+    type: 'int',
+    default: 0,
+    name: 'renewal_count',
+  })
+  renewalCount: number;
+
+  @Column({
     type: 'decimal',
     precision: 10,
     scale: 2,

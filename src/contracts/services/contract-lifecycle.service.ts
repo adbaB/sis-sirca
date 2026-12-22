@@ -191,6 +191,7 @@ export class ContractLifecycleService {
 
     contract.startDate = new Date(newStartDate);
     contract.expirationDate = new Date(newExpirationDate);
+    contract.renewalCount = (contract.renewalCount ?? 0) + 1;
 
     // If contract was INACTIVE or SUSPENDED, reactivate to ACTIVE upon renewal
     if (contract.status !== ContractStatus.ACTIVE) {

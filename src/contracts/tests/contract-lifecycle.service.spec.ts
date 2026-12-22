@@ -35,6 +35,7 @@ describe('ContractLifecycleService', () => {
     advisorCommission: 0,
     excludeFromNextBilling: false,
     affiliationDate: new Date('2026-08-01'),
+    renewalCount: 0,
     cutoffDay: 5,
     inactivationReason: null as unknown as string,
     reactivationEligibleAt: null,
@@ -309,6 +310,7 @@ describe('ContractLifecycleService', () => {
       expect(res.startDate).toEqual(new Date('2026-09-01'));
       expect(res.expirationDate).toEqual(new Date('2027-08-31'));
       expect(res.status).toBe(ContractStatus.ACTIVE);
+      expect(res.renewalCount).toBe(1);
     });
 
     it('should renew contract and update patient/affiliate data when provided', async () => {
