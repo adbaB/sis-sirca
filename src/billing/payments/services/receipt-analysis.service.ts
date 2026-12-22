@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { AwsService } from '../../../aws/aws.service';
-import { OcrService, resizeReceiptImage } from '../../../ocr/ocr.service';
+import { OcrService, type ReceiptData, resizeReceiptImage } from '../../../ocr/ocr.service';
 import { parseOcrDateToISO } from '../../../common/utils/date.util';
 
 export interface ReceiptAnalysisResult {
@@ -65,6 +65,25 @@ export class ReceiptAnalysisService {
 
     const s3Url = await this.awsService.uploadFile(fileToUpload);
     const ocrResult = await this.ocrService.extractReceiptData(s3Url, fileToUpload.mimetype);
+    return this.buildAnalysisResult(ocrResult, s3Url);
+  }
+
+  /**
+   * Analiza un comprobante ya subido directamente a AWS S3 mediante URL prefirmada.
+   * Valida que la URL pertenezca al bucket S3 configurado antes de invocar el OCR.
+   */
+  async analyzeReceiptFromUrl(url: string, mimeType: string): Promise<ReceiptAnalysisResult> {
+    if (!url || !this.awsService.isBucketUrl(url)) {
+      throw new BadRequestException(
+        'La URL del comprobante no pertenece al almacenamiento autorizado.',
+      );
+    }
+
+    const ocrResult = await this.ocrService.extractReceiptData(url, mimeType);
+    return this.buildAnalysisResult(ocrResult, url);
+  }
+
+  private buildAnalysisResult(ocrResult: ReceiptData, s3Url: string): ReceiptAnalysisResult {
     const formattedDate = parseOcrDateToISO(ocrResult.fecha);
 
     const currency = ocrResult.moneda ? ocrResult.moneda.trim().toUpperCase() : '';

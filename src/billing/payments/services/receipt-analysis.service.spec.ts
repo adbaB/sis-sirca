@@ -6,7 +6,7 @@ import { OcrService } from '../../../ocr/ocr.service';
 describe('ReceiptAnalysisService', () => {
   let service: ReceiptAnalysisService;
 
-  const mockAwsService = { uploadFile: jest.fn() };
+  const mockAwsService = { uploadFile: jest.fn(), isBucketUrl: jest.fn() };
   const mockOcrService = { extractReceiptData: jest.fn() };
 
   beforeEach(async () => {
@@ -128,6 +128,38 @@ describe('ReceiptAnalysisService', () => {
       await expect(
         service.analyzeReceipt(undefined as unknown as Express.Multer.File),
       ).rejects.toThrow('Se requiere un archivo de comprobante.');
+    });
+  });
+
+  describe('analyzeReceiptFromUrl', () => {
+    it('should analyze a receipt directly from an authorized S3 URL', async () => {
+      const s3Url = 'https://test-bucket.s3.us-east-1.amazonaws.com/receipts/abc.pdf';
+      mockAwsService.isBucketUrl.mockReturnValue(true);
+      mockOcrService.extractReceiptData.mockResolvedValue({
+        monto: 250,
+        referencia: '998877',
+        moneda: 'Bs',
+        fecha: '22/12/2026',
+        nombreBanco: 'Banesco',
+        origen: 'PAGO MOVIL',
+      });
+
+      const result = await service.analyzeReceiptFromUrl(s3Url, 'application/pdf');
+
+      expect(mockAwsService.isBucketUrl).toHaveBeenCalledWith(s3Url);
+      expect(mockOcrService.extractReceiptData).toHaveBeenCalledWith(s3Url, 'application/pdf');
+      expect(result.url).toBe(s3Url);
+      expect(result.referenceNumber).toBe('998877');
+      expect(result.amountBs).toBe(250);
+    });
+
+    it('should throw BadRequestException when URL does not belong to configured S3 bucket', async () => {
+      mockAwsService.isBucketUrl.mockReturnValue(false);
+
+      await expect(
+        service.analyzeReceiptFromUrl('https://evil.example.com/receipt.pdf', 'application/pdf'),
+      ).rejects.toThrow('La URL del comprobante no pertenece al almacenamiento autorizado.');
+      expect(mockOcrService.extractReceiptData).not.toHaveBeenCalled();
     });
   });
 });

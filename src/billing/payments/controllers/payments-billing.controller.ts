@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { RequirePermissions } from '../../../auth/decorators';
 import { CreatePaymentDto } from '../dto/create-payment.dto';
+import { AnalyzeReceiptUrlDto } from '../dto/analyze-receipt-url.dto';
 import { UpdateSurplusStatusDto } from '../dto/update-surplus-status.dto';
 import { PaymentService } from '../services/payment.service';
 import { SurplusService } from '../services/surplus.service';
@@ -174,6 +175,18 @@ export class PaymentBillingController {
   )
   analyzeReceipt(@UploadedFile() file: Express.Multer.File) {
     return this.receiptAnalysisService.analyzeReceipt(file);
+  }
+
+  /**
+   * Analiza un comprobante bancario ya subido directamente a S3 mediante URL prefirmada.
+   * Evita pasar archivos grandes por el proxy HTTP y reutiliza el flujo OCR existente.
+   *
+   * Requiere el permiso `create:advisor-payments` o `create:payments`.
+   */
+  @Post(['payments/analyze-receipt-url', 'payment/analyze-receipt-url'])
+  @RequirePermissions('create:advisor-payments', 'create:payments')
+  analyzeReceiptFromUrl(@Body() dto: AnalyzeReceiptUrlDto) {
+    return this.receiptAnalysisService.analyzeReceiptFromUrl(dto.url, dto.mimeType);
   }
 
   /**

@@ -23,6 +23,7 @@ describe('PaymentBillingController', () => {
 
   const mockReceiptAnalysisService = {
     analyzeReceipt: jest.fn(),
+    analyzeReceiptFromUrl: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -75,6 +76,34 @@ describe('PaymentBillingController', () => {
       const result = await controller.analyzeReceipt(mockFile);
 
       expect(mockReceiptAnalysisService.analyzeReceipt).toHaveBeenCalledWith(mockFile);
+      expect(result).toEqual(mockResult);
+    });
+  });
+
+  describe('analyzeReceiptFromUrl', () => {
+    it('should delegate analyzeReceiptFromUrl to ReceiptAnalysisService', async () => {
+      const dto = {
+        url: 'https://test-bucket.s3.us-east-1.amazonaws.com/receipts/abc.pdf',
+        mimeType: 'application/pdf' as const,
+      };
+      const mockResult = {
+        referenceNumber: '998877',
+        amount: null,
+        amountBs: 250,
+        paymentDate: '2026-12-22',
+        operationDate: '2026-12-22',
+        paymentMethod: 'PAGO_MOVIL',
+        bank: 'Banesco',
+        url: dto.url,
+      };
+      mockReceiptAnalysisService.analyzeReceiptFromUrl.mockResolvedValue(mockResult);
+
+      const result = await controller.analyzeReceiptFromUrl(dto);
+
+      expect(mockReceiptAnalysisService.analyzeReceiptFromUrl).toHaveBeenCalledWith(
+        dto.url,
+        dto.mimeType,
+      );
       expect(result).toEqual(mockResult);
     });
   });

@@ -15,6 +15,7 @@ describe('FilesController', () => {
           provide: AwsService,
           useValue: {
             uploadFile: jest.fn(),
+            getPresignedUploadUrl: jest.fn(),
           },
         },
       ],
@@ -42,6 +43,28 @@ describe('FilesController', () => {
       const result = await controller.uploadReceipt(mockFile);
       expect(awsService.uploadFile).toHaveBeenCalledWith(mockFile);
       expect(result).toEqual({ url: 'https://s3/receipt.png' });
+    });
+  });
+
+  describe('createPresignedUrl', () => {
+    it('should delegate to AwsService.getPresignedUploadUrl', async () => {
+      const dto = {
+        fileName: 'documento.pdf',
+        contentType: 'application/pdf' as const,
+        fileSize: 2048,
+        folder: 'contracts' as const,
+      };
+      const expected = {
+        uploadUrl: 'https://signed.example.com/upload',
+        publicUrl: 'https://bucket.s3.us-east-1.amazonaws.com/contracts/123-documento.pdf',
+        key: 'contracts/123-documento.pdf',
+        expiresIn: 300,
+      };
+      awsService.getPresignedUploadUrl.mockResolvedValue(expected);
+
+      const result = await controller.createPresignedUrl(dto);
+      expect(awsService.getPresignedUploadUrl).toHaveBeenCalledWith(dto);
+      expect(result).toEqual(expected);
     });
   });
 });
