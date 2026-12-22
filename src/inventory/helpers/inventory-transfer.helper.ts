@@ -22,6 +22,8 @@ export interface TransferSourceBatchShape {
   readonly manufacturer?: string | null;
   readonly expirationDate?: Date | string | null;
   readonly unitCost: number;
+  readonly unitCostBs?: number | null;
+  readonly exchangeRate?: number | null;
   readonly supplierName?: string | null;
   readonly invoiceReference?: string | null;
 }
@@ -83,6 +85,8 @@ export function buildTransferBatchClonePayload(
     initialQuantity: qty,
     availableQuantity: qty,
     unitCost: roundMoney(Number(sourceBatch.unitCost)),
+    unitCostBs: roundMoney(Number(sourceBatch.unitCostBs ?? 0)),
+    exchangeRate: sourceBatch.exchangeRate ?? null,
     supplierName: sourceBatch.supplierName ?? null,
     invoiceReference: sourceBatch.invoiceReference ?? null,
     status: InventoryBatchStatus.ACTIVE,
@@ -93,15 +97,22 @@ export function buildTransferBatchClonePayload(
  * Calcula los totales agregados de unidades y costo de una transferencia.
  */
 export function summarizeTransferItems(
-  items: ReadonlyArray<{ readonly quantity: number; readonly unitCost: number }>,
-): { readonly totalUnits: number; readonly totalCost: number } {
+  items: ReadonlyArray<{
+    readonly quantity: number;
+    readonly unitCost: number;
+    readonly unitCostBs?: number;
+  }>,
+): { readonly totalUnits: number; readonly totalCost: number; readonly totalCostBs: number } {
   let totalUnits = 0;
   let totalCost = 0;
+  let totalCostBs = 0;
   for (const item of items) {
     const qty = roundQuantity(Number(item.quantity));
     const cost = roundMoney(qty * Number(item.unitCost));
+    const costBs = roundMoney(qty * Number(item.unitCostBs ?? 0));
     totalUnits = roundQuantity(totalUnits + qty);
     totalCost = roundMoney(totalCost + cost);
+    totalCostBs = roundMoney(totalCostBs + costBs);
   }
-  return { totalUnits, totalCost };
+  return { totalUnits, totalCost, totalCostBs };
 }

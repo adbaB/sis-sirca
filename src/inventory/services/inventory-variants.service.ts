@@ -22,6 +22,11 @@ import {
   roundMoney,
   roundQuantity,
 } from '../helpers/inventory-domain.helper';
+import { resolveBolivaresCost } from '../helpers/inventory-bolivares.helper';
+import {
+  applyVariantPricingUpdateInTx,
+  resolveEffectiveExchangeRateInTx,
+} from '../helpers/inventory-bolivares-tx.helper';
 import {
   buildInitialBatchEntryDtos,
   buildNewVariantPayload,
@@ -78,7 +83,7 @@ export class InventoryVariantsService {
       variant.sku = dto.sku;
     }
 
-    this.applyVariantUpdates(variant, dto);
+    await this.applyVariantUpdates(variant, dto);
     return this.variantRepo.save(variant);
   }
 
@@ -132,11 +137,23 @@ export class InventoryVariantsService {
     );
 
     const unitsPerBox = Math.max(1, Math.trunc(dto.unitsPerBox ?? 1));
-    const unitCost = convertBoxToMinimumUnit({
+    const rawUnitCost = convertBoxToMinimumUnit({
       unitsPerBox,
       costPerBox: dto.boxCost,
       directUnitCost: dto.unitCost ?? 0,
     }).unitCost;
+    const exchangeRate = await resolveEffectiveExchangeRateInTx(em, dto.exchangeRate);
+    const resolvedCost = resolveBolivaresCost({
+      unitCostUsd: rawUnitCost,
+      unitCostBs: dto.unitCostBs,
+      exchangeRate,
+    });
+    const resolvedSalePriceBs =
+      dto.salePriceBs !== undefined
+        ? dto.salePriceBs
+        : dto.salePrice !== undefined && dto.salePrice !== null && resolvedCost.exchangeRate
+          ? roundMoney(dto.salePrice * resolvedCost.exchangeRate)
+          : null;
     const usageConfig = validateVariantUsageConfig({
       isMeasurable: dto.isMeasurable,
       contentPerUnit: dto.contentPerUnit,
@@ -150,12 +167,19 @@ export class InventoryVariantsService {
       dto,
       resolvedConc,
       unitsPerBox,
-      unitCost,
+      resolvedCost.unitCostUsd,
       usageConfig,
+      resolvedCost.unitCostBs,
+      resolvedSalePriceBs,
     );
     const saved = await variantRepository.save(variantRepository.create(payload));
 
-    const batchEntries = buildInitialBatchEntryDtos(saved.id, dto, unitsPerBox, unitCost);
+    const batchEntries = buildInitialBatchEntryDtos(
+      saved.id,
+      dto,
+      unitsPerBox,
+      resolvedCost.unitCostUsd,
+    );
     for (const batchEntryDto of batchEntries) {
       await this.stockService.registerBatchEntry(
         batchEntryDto,
@@ -167,10 +191,10 @@ export class InventoryVariantsService {
     return saved;
   }
 
-  private applyVariantUpdates(
+  private async applyVariantUpdates(
     variant: InventoryProductVariant,
     dto: UpdateInventoryVariantDto,
-  ): void {
+  ): Promise<void> {
     if (dto.alternativeCode !== undefined) variant.alternativeCode = dto.alternativeCode;
     if (dto.barcode !== undefined) variant.barcode = dto.barcode;
     if (dto.sanitaryRegistry !== undefined) variant.sanitaryRegistry = dto.sanitaryRegistry;
@@ -193,16 +217,7 @@ export class InventoryVariantsService {
       variant.unitsPerBox = Math.max(1, Math.trunc(dto.unitsPerBox));
     }
     if (dto.storageLocation !== undefined) variant.storageLocation = dto.storageLocation;
-    if (dto.boxCost !== undefined || dto.unitCost !== undefined) {
-      variant.unitCost = convertBoxToMinimumUnit({
-        unitsPerBox: variant.unitsPerBox,
-        costPerBox: dto.boxCost,
-        directUnitCost: dto.unitCost ?? variant.unitCost,
-      }).unitCost;
-    }
-    if (dto.salePrice !== undefined) {
-      variant.salePrice = dto.salePrice === null ? null : roundMoney(dto.salePrice);
-    }
+    await applyVariantPricingUpdateInTx(this.variantRepo.manager, variant, dto);
     if (dto.minStock !== undefined) variant.minStock = roundQuantity(dto.minStock);
     if (dto.maxStock !== undefined) {
       variant.maxStock = dto.maxStock === null ? null : roundQuantity(dto.maxStock);

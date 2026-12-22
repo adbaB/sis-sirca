@@ -3,8 +3,11 @@ import { InvalidDomainOperationException } from '../../common/exceptions';
 import { RegisterBatchEntryDto } from '../dto/inventory-stock.dto';
 import { InventoryBatch, InventoryBatchStatus } from '../entities/inventory-batch.entity';
 import { InventoryMovementType } from '../entities/inventory-movement.entity';
+import { InventoryProductVariant } from '../entities/inventory-product-variant.entity';
 import type { BoxConversionResult } from './inventory-conversion.helper';
-import { roundQuantity } from './inventory-domain.helper';
+import { computeTotalCostBs, type ResolvedBolivaresCost } from './inventory-bolivares.helper';
+import { roundMoney, roundQuantity } from './inventory-domain.helper';
+import { buildBatchCreationPayload } from './inventory-payload.helper';
 
 export interface BatchQuantityEditPlan {
   readonly changed: boolean;
@@ -54,6 +57,7 @@ export function applyBatchReloadMutation(
   existing: InventoryBatch,
   dto: RegisterBatchEntryDto,
   conversion: BoxConversionResult,
+  bolivaresCost?: ResolvedBolivaresCost,
 ): InventoryBatch {
   if (existing.status === InventoryBatchStatus.EXPIRED) {
     throw new InvalidDomainOperationException(
@@ -81,6 +85,12 @@ export function applyBatchReloadMutation(
   }
   if (conversion.unitCost > 0) {
     existing.unitCost = conversion.unitCost;
+  }
+  if (bolivaresCost && bolivaresCost.unitCostBs > 0) {
+    existing.unitCostBs = bolivaresCost.unitCostBs;
+  }
+  if (bolivaresCost?.exchangeRate) {
+    existing.exchangeRate = bolivaresCost.exchangeRate;
   }
 
   return existing;
@@ -163,12 +173,15 @@ export function buildBatchQuantityEditMovementPayload(params: {
   readonly warehouseId: string;
   readonly batchNumber: string;
   readonly unitCost: number;
+  readonly unitCostBs?: number;
+  readonly exchangeRate?: number | null;
   readonly stockBefore: number;
   readonly stockAfter: number;
   readonly plan: BatchQuantityEditPlan;
   readonly reason: string;
   readonly userId?: string;
 }) {
+  const unitCostBs = roundMoney(Number(params.unitCostBs ?? 0));
   return {
     variantId: params.variantId,
     batchId: params.batchId,
@@ -178,7 +191,39 @@ export function buildBatchQuantityEditMovementPayload(params: {
     stockBefore: params.stockBefore,
     stockAfter: params.stockAfter,
     unitCost: Number(params.unitCost),
+    unitCostBs,
+    totalCostBs: computeTotalCostBs(params.plan.absDelta, unitCostBs),
+    exchangeRate: params.exchangeRate ?? null,
     performedByUserId: params.userId ?? null,
     reasonOrNotes: `Edición directa lote #${params.batchNumber} (${params.plan.oldQty} -> ${params.plan.targetQty}): ${params.reason}`,
   };
+}
+
+/**
+ * Crea o recarga el lote ingresado en el almacén y actualiza stock y costos vigentes de la variante.
+ */
+export async function upsertEnteredBatchAndVariantInTx(
+  em: EntityManager,
+  variant: InventoryProductVariant,
+  warehouseId: string,
+  dto: RegisterBatchEntryDto,
+  conversion: BoxConversionResult,
+  bolivaresCost: ResolvedBolivaresCost,
+): Promise<{ savedBatch: InventoryBatch; isReload: boolean }> {
+  const batchRepo = em.getRepository(InventoryBatch);
+  const existingBatch = await findMatchingBatchInTx(em, variant.id, dto.batchNumber, warehouseId);
+  const savedBatch = existingBatch
+    ? await batchRepo.save(applyBatchReloadMutation(existingBatch, dto, conversion, bolivaresCost))
+    : await batchRepo.save(
+        batchRepo.create(
+          buildBatchCreationPayload(variant.id, dto, conversion, warehouseId, bolivaresCost),
+        ),
+      );
+
+  variant.currentStock = roundQuantity(Number(variant.currentStock) + conversion.totalUnits);
+  if (bolivaresCost.unitCostUsd > 0) variant.unitCost = bolivaresCost.unitCostUsd;
+  if (bolivaresCost.unitCostBs > 0) variant.unitCostBs = bolivaresCost.unitCostBs;
+  await em.getRepository(InventoryProductVariant).save(variant);
+
+  return { savedBatch, isReload: Boolean(existingBatch) };
 }

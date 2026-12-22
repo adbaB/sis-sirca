@@ -2,11 +2,13 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { Response } from 'express';
 import { PERMISSIONS_KEY } from '../../auth/decorators';
 import { InventoryConsolidatedReportService } from '../services/inventory-consolidated-report.service';
+import { InventoryValuationBsReportService } from '../services/inventory-valuation-bs-report.service';
 import { InventoryReportsController } from './inventory-reports.controller';
 
 describe('InventoryReportsController', () => {
   let controller: InventoryReportsController;
   let inventoryReportService: InventoryConsolidatedReportService;
+  let valuationBsService: InventoryValuationBsReportService;
 
   const mockResponse = () => {
     const res: Partial<Response> = {};
@@ -26,15 +28,28 @@ describe('InventoryReportsController', () => {
             generatePdf: vi.fn().mockResolvedValue(Buffer.from('inv-pdf')),
           },
         },
+        {
+          provide: InventoryValuationBsReportService,
+          useValue: {
+            generateExcel: vi.fn().mockResolvedValue(Buffer.from('val-bs-xlsx')),
+            generatePdf: vi.fn().mockResolvedValue(Buffer.from('val-bs-pdf')),
+          },
+        },
       ],
     }).compile();
 
     controller = module.get(InventoryReportsController);
     inventoryReportService = module.get(InventoryConsolidatedReportService);
+    valuationBsService = module.get(InventoryValuationBsReportService);
   });
 
   it('requires read:reports or read:inventory permission on both endpoints', () => {
-    for (const method of ['downloadConsolidatedExcel', 'downloadConsolidatedPdf'] as const) {
+    for (const method of [
+      'downloadConsolidatedExcel',
+      'downloadConsolidatedPdf',
+      'downloadValuationBsExcel',
+      'downloadValuationBsPdf',
+    ] as const) {
       const perms = Reflect.getMetadata(
         PERMISSIONS_KEY,
         InventoryReportsController.prototype[method],
@@ -83,5 +98,29 @@ describe('InventoryReportsController', () => {
       }),
     );
     expect(res.end).toHaveBeenCalledWith(Buffer.from('inv-pdf'));
+  });
+
+  it('downloads Bolívares valuation Excel and PDF with expected headers', async () => {
+    const resXlsx = mockResponse();
+    await controller.downloadValuationBsExcel(
+      { startDate: '2026-12-01', endDate: '2026-12-15' },
+      resXlsx,
+    );
+    expect(valuationBsService.generateExcel).toHaveBeenCalledWith({
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+    });
+    expect(resXlsx.end).toHaveBeenCalledWith(Buffer.from('val-bs-xlsx'));
+
+    const resPdf = mockResponse();
+    await controller.downloadValuationBsPdf(
+      { startDate: '2026-12-01', endDate: '2026-12-15' },
+      resPdf,
+    );
+    expect(valuationBsService.generatePdf).toHaveBeenCalledWith({
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+    });
+    expect(resPdf.end).toHaveBeenCalledWith(Buffer.from('val-bs-pdf'));
   });
 });

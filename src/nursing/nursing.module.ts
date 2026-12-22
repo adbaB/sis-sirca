@@ -14,6 +14,8 @@ import { Person } from '../persons/entities/person.entity';
 import { SystemSettingsModule } from '../system-settings/system-settings.module';
 import { User } from '../users/entities/user.entity';
 import { NursingOrdersController } from './controllers/nursing-orders.controller';
+import { NursingVitalSignsController } from './controllers/nursing-vital-signs.controller';
+import { EventualityVitalSigns } from './entities/eventuality-vital-signs.entity';
 import { TreatmentApplicationMaterial } from './entities/treatment-application-material.entity';
 import { TreatmentApplicationOrder } from './entities/treatment-application-order.entity';
 import { TreatmentApplicationOrderItem } from './entities/treatment-application-order-item.entity';
@@ -21,6 +23,7 @@ import { NursingOrdersCommandService } from './services/nursing-orders-command.s
 import { NursingOrdersQueryService } from './services/nursing-orders-query.service';
 import { NursingPdfService } from './services/nursing-pdf.service';
 import { NursingTreatmentExecutionService } from './services/nursing-treatment-execution.service';
+import { NursingVitalSignsService } from './services/nursing-vital-signs.service';
 
 @Module({
   imports: [
@@ -28,6 +31,7 @@ import { NursingTreatmentExecutionService } from './services/nursing-treatment-e
       TreatmentApplicationOrder,
       TreatmentApplicationOrderItem,
       TreatmentApplicationMaterial,
+      EventualityVitalSigns,
       SystemCounter,
       Eventuality,
       EventualityExtractionDetail,
@@ -43,13 +47,14 @@ import { NursingTreatmentExecutionService } from './services/nursing-treatment-e
     PdfModule,
     SystemSettingsModule,
   ],
-  controllers: [NursingOrdersController],
+  controllers: [NursingOrdersController, NursingVitalSignsController],
   providers: [
     NursingOrdersQueryService,
     NursingOrdersCommandService,
     NursingTreatmentExecutionService,
     NursingPdfService,
+    NursingVitalSignsService,
   ],
-  exports: [NursingOrdersCommandService, NursingOrdersQueryService],
+  exports: [NursingOrdersCommandService, NursingOrdersQueryService, NursingVitalSignsService],
 })
 export class NursingModule {}

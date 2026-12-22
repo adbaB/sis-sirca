@@ -4,6 +4,7 @@ import { SystemCounter } from '../common/entities/system-counter.entity';
 import { PdfModule } from '../pdf/pdf.module';
 import { Role } from '../roles/entities/role.entity';
 import { InventoryActiveIngredientsController } from './controllers/inventory-active-ingredients.controller';
+import { InventorySnapshotCron } from './crons/inventory-snapshot.cron';
 import { InventoryAdjustmentsController } from './controllers/inventory-adjustments.controller';
 import { InventoryProductsController } from './controllers/inventory-products.controller';
 import { InventoryStockController } from './controllers/inventory-stock.controller';
@@ -15,6 +16,7 @@ import { InventoryAdjustmentItem } from './entities/inventory-adjustment-item.en
 import { InventoryBatch } from './entities/inventory-batch.entity';
 import { InventoryCategory } from './entities/inventory-category.entity';
 import { InventoryMovement } from './entities/inventory-movement.entity';
+import { InventoryPeriodSnapshot } from './entities/inventory-period-snapshot.entity';
 import { InventoryProduct } from './entities/inventory-product.entity';
 import { InventoryProductVariant } from './entities/inventory-product-variant.entity';
 import { InventoryTransferItem } from './entities/inventory-transfer-item.entity';
@@ -26,6 +28,7 @@ import { InventoryAdjustmentsQueryService } from './services/inventory-adjustmen
 import { InventoryAdjustmentsService } from './services/inventory-adjustments.service';
 import { InventoryCategoriesService } from './services/inventory-categories.service';
 import { InventoryPdfService } from './services/inventory-pdf.service';
+import { InventoryPeriodSnapshotService } from './services/inventory-period-snapshot.service';
 import { InventoryProductsService } from './services/inventory-products.service';
 import { InventoryStockQueryService } from './services/inventory-stock-query.service';
 import { InventoryStockService } from './services/inventory-stock.service';
@@ -46,6 +49,7 @@ import { StaffDispensationService } from './services/staff-dispensation.service'
       InventoryProductVariant,
       InventoryBatch,
       InventoryMovement,
+      InventoryPeriodSnapshot,
       InventoryAdjustmentDocument,
       InventoryAdjustmentItem,
       InventoryWarehouse,
@@ -76,6 +80,8 @@ import { StaffDispensationService } from './services/staff-dispensation.service'
     InventoryWarehousesService,
     InventoryTransfersQueryService,
     InventoryTransfersService,
+    InventoryPeriodSnapshotService,
+    InventorySnapshotCron,
     StaffDispensationService,
   ],
   exports: [
@@ -90,6 +96,7 @@ import { StaffDispensationService } from './services/staff-dispensation.service'
     InventoryWarehousesService,
     InventoryTransfersQueryService,
     InventoryTransfersService,
+    InventoryPeriodSnapshotService,
     StaffDispensationService,
   ],
 })

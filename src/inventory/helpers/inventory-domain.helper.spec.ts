@@ -123,9 +123,30 @@ describe('inventory-domain.helper', () => {
       const allocations = allocateFefoBatches(baseBatches, 16);
 
       expect(allocations).toEqual([
-        { batchId: 'batch-sooner', deductQuantity: 4, remainingInBatch: 0, unitCost: 1.8 },
-        { batchId: 'batch-later', deductQuantity: 10, remainingInBatch: 0, unitCost: 2.0 },
-        { batchId: 'batch-no-expiry', deductQuantity: 2, remainingInBatch: 3, unitCost: 1.5 },
+        {
+          batchId: 'batch-sooner',
+          deductQuantity: 4,
+          remainingInBatch: 0,
+          unitCost: 1.8,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
+        {
+          batchId: 'batch-later',
+          deductQuantity: 10,
+          remainingInBatch: 0,
+          unitCost: 2.0,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
+        {
+          batchId: 'batch-no-expiry',
+          deductQuantity: 2,
+          remainingInBatch: 3,
+          unitCost: 1.5,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
       ]);
     });
 
@@ -151,8 +172,22 @@ describe('inventory-domain.helper', () => {
 
       const allocations = allocateFefoBatches(sameDateBatches, 6);
       expect(allocations).toEqual([
-        { batchId: 'b1', deductQuantity: 5, remainingInBatch: 0, unitCost: 1 },
-        { batchId: 'b2', deductQuantity: 1, remainingInBatch: 4, unitCost: 1 },
+        {
+          batchId: 'b1',
+          deductQuantity: 5,
+          remainingInBatch: 0,
+          unitCost: 1,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
+        {
+          batchId: 'b2',
+          deductQuantity: 1,
+          remainingInBatch: 4,
+          unitCost: 1,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
       ]);
     });
 
@@ -196,8 +231,22 @@ describe('inventory-domain.helper', () => {
 
       const allocations = allocateFefoBatches(mixedBatches, 5, { referenceDate: refDate });
       expect(allocations).toEqual([
-        { batchId: 'batch-today', deductQuantity: 3, remainingInBatch: 0, unitCost: 1.2 },
-        { batchId: 'batch-future', deductQuantity: 2, remainingInBatch: 8, unitCost: 1.5 },
+        {
+          batchId: 'batch-today',
+          deductQuantity: 3,
+          remainingInBatch: 0,
+          unitCost: 1.2,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
+        {
+          batchId: 'batch-future',
+          deductQuantity: 2,
+          remainingInBatch: 8,
+          unitCost: 1.5,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
       ]);
 
       expect(() => allocateFefoBatches([mixedBatches[0]], 5, { referenceDate: refDate })).toThrow(
@@ -223,7 +272,14 @@ describe('inventory-domain.helper', () => {
         referenceDate: refDate,
       });
       expect(allocations).toEqual([
-        { batchId: 'batch-expired', deductQuantity: 5, remainingInBatch: 7, unitCost: 1.0 },
+        {
+          batchId: 'batch-expired',
+          deductQuantity: 5,
+          remainingInBatch: 7,
+          unitCost: 1.0,
+          unitCostBs: 0,
+          exchangeRate: null,
+        },
       ]);
     });
   });

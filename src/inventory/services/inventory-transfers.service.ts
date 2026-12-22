@@ -15,6 +15,7 @@ import { InventoryTransfer } from '../entities/inventory-transfer.entity';
 import { InventoryTransferItem } from '../entities/inventory-transfer-item.entity';
 import { findMatchingBatchInTx } from '../helpers/inventory-batch-operations.helper';
 import { allocateSequentialCode } from '../helpers/inventory-code-generator.helper';
+import { computeTotalCostBs } from '../helpers/inventory-bolivares.helper';
 import { allocateFefoBatches, roundMoney, roundQuantity } from '../helpers/inventory-domain.helper';
 import {
   loadTargetBatchesForExit,
@@ -88,6 +89,7 @@ export class InventoryTransfersService {
         notes: dto.notes ?? null,
         totalUnits: 0,
         totalCost: 0,
+        totalCostBs: 0,
         performedByUserId: userId,
       }),
     );
@@ -109,10 +111,15 @@ export class InventoryTransfersService {
     }
 
     const summary = summarizeTransferItems(
-      persistedItems.map((i) => ({ quantity: Number(i.quantity), unitCost: Number(i.unitCost) })),
+      persistedItems.map((i) => ({
+        quantity: Number(i.quantity),
+        unitCost: Number(i.unitCost),
+        unitCostBs: Number(i.unitCostBs ?? 0),
+      })),
     );
     transfer.totalUnits = summary.totalUnits;
     transfer.totalCost = summary.totalCost;
+    transfer.totalCostBs = summary.totalCostBs;
     await transferRepo.save(transfer);
 
     this.logger.log(
@@ -177,6 +184,8 @@ export class InventoryTransfersService {
 
       const srcBefore = srcWhStock;
       srcWhStock = roundQuantity(Math.max(0, srcWhStock - allocation.deductQuantity));
+      const batchUnitCostBs = roundMoney(Number(srcBatch.unitCostBs ?? 0));
+      const batchTotalCostBs = computeTotalCostBs(allocation.deductQuantity, batchUnitCostBs);
       const outMov = await saveInventoryMovement(em, {
         variantId: line.variantId,
         batchId: srcBatch.id,
@@ -187,6 +196,9 @@ export class InventoryTransfersService {
         stockBefore: srcBefore,
         stockAfter: srcWhStock,
         unitCost: roundMoney(Number(srcBatch.unitCost)),
+        unitCostBs: batchUnitCostBs,
+        totalCostBs: batchTotalCostBs,
+        exchangeRate: srcBatch.exchangeRate ?? null,
         performedByUserId: userId,
         reasonOrNotes:
           line.notes ?? `Traslado ${transfer.transferNumber} hacia ${destinationWarehouseName}`,
@@ -210,6 +222,9 @@ export class InventoryTransfersService {
         stockBefore: dstBefore,
         stockAfter: dstWhStock,
         unitCost: roundMoney(Number(srcBatch.unitCost)),
+        unitCostBs: batchUnitCostBs,
+        totalCostBs: batchTotalCostBs,
+        exchangeRate: srcBatch.exchangeRate ?? null,
         performedByUserId: userId,
         reasonOrNotes:
           line.notes ?? `Recepción ${transfer.transferNumber} desde ${sourceWarehouseName}`,
@@ -224,6 +239,7 @@ export class InventoryTransfersService {
             destinationBatchId: dstBatch.id,
             quantity: allocation.deductQuantity,
             unitCost: roundMoney(Number(srcBatch.unitCost)),
+            unitCostBs: batchUnitCostBs,
             outMovementId: outMov.id,
             inMovementId: inMov.id,
             notes: line.notes ?? null,
@@ -257,6 +273,10 @@ export class InventoryTransfersService {
       existing.availableQuantity = roundQuantity(Number(existing.availableQuantity) + quantity);
       if (existing.status === InventoryBatchStatus.DEPLETED && existing.availableQuantity > 0) {
         existing.status = InventoryBatchStatus.ACTIVE;
+      }
+      if (Number(sourceBatch.unitCostBs ?? 0) > 0 && Number(existing.unitCostBs ?? 0) === 0) {
+        existing.unitCostBs = roundMoney(Number(sourceBatch.unitCostBs));
+        existing.exchangeRate = sourceBatch.exchangeRate ?? existing.exchangeRate ?? null;
       }
       return batchRepo.save(existing);
     }

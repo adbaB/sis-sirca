@@ -7,6 +7,8 @@ export interface FefoBatchCandidate {
   readonly id: string;
   readonly availableQuantity: number;
   readonly unitCost: number;
+  readonly unitCostBs?: number | null;
+  readonly exchangeRate?: number | null;
   readonly expirationDate?: string | Date | null;
   readonly status: InventoryBatchStatus;
   readonly createdAt: Date;
@@ -17,6 +19,8 @@ export interface FefoBatchAllocation {
   readonly deductQuantity: number;
   readonly remainingInBatch: number;
   readonly unitCost: number;
+  readonly unitCostBs: number;
+  readonly exchangeRate: number | null;
 }
 
 export type ExpirationClassification = 'NO_EXPIRY' | 'EXPIRED' | 'EXPIRING_SOON' | 'VALID';
@@ -173,6 +177,11 @@ export function allocateFefoBatches(
       deductQuantity,
       remainingInBatch: roundQuantity(batchAvailable - deductQuantity),
       unitCost: roundMoney(Number(batch.unitCost)),
+      unitCostBs: roundMoney(Number(batch.unitCostBs ?? 0)),
+      exchangeRate:
+        batch.exchangeRate !== undefined && batch.exchangeRate !== null
+          ? Number(batch.exchangeRate)
+          : null,
     });
     remainingToDeduct = roundQuantity(remainingToDeduct - deductQuantity);
   }

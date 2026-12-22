@@ -10,7 +10,30 @@ import type {
   AdjustmentLineMetrics,
   BatchStatusTransitionPlan,
 } from './inventory-adjustment.helper';
+import { computeTotalCostBs, resolveBolivaresCost } from './inventory-bolivares.helper';
 import { roundMoney } from './inventory-domain.helper';
+
+export function resolvePositiveAdjustmentPricing(params: {
+  lineDto: CreateInventoryAdjustmentItemDto;
+  unitCost: number;
+  variantUnitCostBs: number;
+  docExchangeRate: number | null;
+}) {
+  const lineRate =
+    params.lineDto.exchangeRate && params.lineDto.exchangeRate > 0
+      ? params.lineDto.exchangeRate
+      : params.docExchangeRate;
+  const resolved = resolveBolivaresCost({
+    unitCostUsd: params.unitCost,
+    unitCostBs: params.lineDto.unitCostBs,
+    exchangeRate: lineRate,
+  });
+  return {
+    lineRate,
+    unitCostBs: resolved.unitCostBs || Number(params.variantUnitCostBs ?? 0),
+    exchangeRate: resolved.exchangeRate,
+  };
+}
 
 export function buildAdjustmentDocPayload(
   documentNumber: string,
@@ -28,6 +51,7 @@ export function buildAdjustmentDocPayload(
     totalPositiveUnits: 0,
     totalNegativeUnits: 0,
     netCostImpact: 0,
+    netCostImpactBs: 0,
     performedByUserId: userId,
   };
 }
@@ -39,6 +63,8 @@ export function buildAdjustmentBatchPayload(
   lineIndex: number,
   lineDto: CreateInventoryAdjustmentItemDto,
   metrics: AdjustmentLineMetrics,
+  unitCostBs = 0,
+  exchangeRate: number | null = null,
 ) {
   return {
     variantId,
@@ -49,6 +75,8 @@ export function buildAdjustmentBatchPayload(
     initialQuantity: metrics.deltaQuantity,
     availableQuantity: metrics.deltaQuantity,
     unitCost: metrics.unitCost,
+    unitCostBs: roundMoney(unitCostBs),
+    exchangeRate,
     status: InventoryBatchStatus.ACTIVE,
   };
 }
@@ -58,12 +86,15 @@ export function buildAdjustmentEntryMovementPayload(params: {
   batchId: string;
   warehouseId: string;
   metrics: AdjustmentLineMetrics;
+  unitCostBs?: number;
+  exchangeRate?: number | null;
   stockAfter: number;
   documentNumber: string;
   globalNotes: string;
   lineNotes?: string;
   userId: string;
 }) {
+  const unitCostBs = roundMoney(Number(params.unitCostBs ?? 0));
   return {
     variantId: params.variantId,
     batchId: params.batchId,
@@ -73,6 +104,9 @@ export function buildAdjustmentEntryMovementPayload(params: {
     stockBefore: params.metrics.theoreticalStock,
     stockAfter: params.stockAfter,
     unitCost: params.metrics.unitCost,
+    unitCostBs,
+    totalCostBs: computeTotalCostBs(params.metrics.deltaQuantity, unitCostBs),
+    exchangeRate: params.exchangeRate ?? null,
     performedByUserId: params.userId,
     reasonOrNotes: params.lineNotes ?? `${params.documentNumber}: ${params.globalNotes}`,
   };
@@ -87,6 +121,7 @@ export function buildAdjustmentItemFromMetrics(
   notes?: string | null,
   overrideQty?: number,
   overrideCost?: number,
+  overrideCostBs?: number,
 ): Partial<InventoryAdjustmentItem> {
   return {
     adjustmentDocumentId,
@@ -97,6 +132,7 @@ export function buildAdjustmentItemFromMetrics(
     physicalStock: metrics.physicalStock,
     deltaQuantity: overrideQty ?? metrics.deltaQuantity,
     unitCost: overrideCost ?? metrics.unitCost,
+    unitCostBs: roundMoney(Number(overrideCostBs ?? 0)),
     movementId,
     notes: notes ?? null,
   };
@@ -107,12 +143,15 @@ export function buildBatchStatusMovementPayload(params: {
   batchId: string;
   warehouseId: string;
   batchUnitCost: number;
+  batchUnitCostBs?: number;
+  batchExchangeRate?: number | null;
   plan: BatchStatusTransitionPlan;
   stockBefore?: number;
   stockAfter?: number;
   reason: string;
   userId?: string;
 }) {
+  const unitCostBs = roundMoney(Number(params.batchUnitCostBs ?? 0));
   return {
     variantId: params.variantId,
     batchId: params.batchId,
@@ -122,6 +161,9 @@ export function buildBatchStatusMovementPayload(params: {
     stockBefore: params.stockBefore ?? params.plan.stockBefore,
     stockAfter: params.stockAfter ?? params.plan.stockAfter,
     unitCost: roundMoney(Number(params.batchUnitCost)),
+    unitCostBs,
+    totalCostBs: computeTotalCostBs(params.plan.movementQuantity, unitCostBs),
+    exchangeRate: params.batchExchangeRate ?? null,
     performedByUserId: params.userId ?? null,
     reasonOrNotes: params.reason,
   };

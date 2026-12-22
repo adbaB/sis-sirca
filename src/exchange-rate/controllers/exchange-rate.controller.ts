@@ -18,4 +18,17 @@ export class ExchangeRateController {
     }
     return rate;
   }
+
+  @Get('latest')
+  async getLatestExchangeRate(@Query('date') date?: string) {
+    const rate = await this.exchangeRateService.getLatestExchangeRateOnOrBefore(
+      date || getCaracasTodayJSDate(),
+    );
+    if (!rate) {
+      throw new BadRequestException(
+        `No se encontró ninguna tasa de cambio registrada hasta la fecha ${date || 'de hoy'}.`,
+      );
+    }
+    return rate;
+  }
 }

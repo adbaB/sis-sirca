@@ -16,6 +16,7 @@ import {
   InventoryProductType,
 } from '../../inventory/entities/inventory-product.entity';
 import { InventoryProductVariant } from '../../inventory/entities/inventory-product-variant.entity';
+import { computeTotalCostBs } from '../../inventory/helpers/inventory-bolivares.helper';
 import { roundMoney, roundQuantity } from '../../inventory/helpers/inventory-domain.helper';
 import {
   computeVariantWarehouseStockInTx,
@@ -96,6 +97,9 @@ export async function restoreBatchAndVariantStockInTx(
   await em.getRepository(InventoryProductVariant).save(params.variant);
 
   const whStockAfter = roundQuantity(whStockBefore + qty);
+  const unitCostBs = roundMoney(
+    Number(restoredBatch?.unitCostBs ?? params.variant.unitCostBs ?? 0),
+  );
   const movementRepo = em.getRepository(InventoryMovement);
   return movementRepo.save(
     movementRepo.create({
@@ -107,6 +111,9 @@ export async function restoreBatchAndVariantStockInTx(
       stockBefore: whStockBefore,
       stockAfter: whStockAfter,
       unitCost: roundMoney(params.unitCost),
+      unitCostBs,
+      totalCostBs: computeTotalCostBs(qty, unitCostBs),
+      exchangeRate: restoredBatch?.exchangeRate ?? null,
       eventualityId: params.eventualityId,
       performedByUserId: params.userId ?? null,
       reasonOrNotes: params.reason,

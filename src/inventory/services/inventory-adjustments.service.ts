@@ -29,7 +29,9 @@ import {
   buildAdjustmentDocPayload,
   buildAdjustmentEntryMovementPayload,
   buildAdjustmentItemFromMetrics,
+  resolvePositiveAdjustmentPricing,
 } from '../helpers/inventory-adjustment-payload.helper';
+import { resolveEffectiveExchangeRateInTx } from '../helpers/inventory-bolivares-tx.helper';
 import { allocateSequentialCode } from '../helpers/inventory-code-generator.helper';
 import { roundQuantity } from '../helpers/inventory-domain.helper';
 import {
@@ -91,6 +93,7 @@ export class InventoryAdjustmentsService {
       ),
     );
 
+    const docExchangeRate = await resolveEffectiveExchangeRateInTx(em);
     const persistedItems: InventoryAdjustmentItem[] = [];
     for (let idx = 0; idx < dto.items.length; idx += 1) {
       const lineDto = dto.items[idx];
@@ -119,6 +122,7 @@ export class InventoryAdjustmentsService {
                 idx,
                 dto.reasonNotes,
                 userId,
+                docExchangeRate,
               ),
             ]
           : await this.applyNegativeLine(
@@ -138,6 +142,7 @@ export class InventoryAdjustmentsService {
     doc.totalPositiveUnits = summary.totalPositiveUnits;
     doc.totalNegativeUnits = summary.totalNegativeUnits;
     doc.netCostImpact = summary.netCostImpact;
+    doc.netCostImpactBs = summary.netCostImpactBs;
     await docTxRepo.save(doc);
 
     return this.queryService.findOne(doc.id, em);
@@ -160,7 +165,14 @@ export class InventoryAdjustmentsService {
     lineIndex: number,
     globalNotes: string,
     userId: string,
+    docExchangeRate: number | null,
   ): Promise<InventoryAdjustmentItem> {
+    const pricing = resolvePositiveAdjustmentPricing({
+      lineDto,
+      unitCost: metrics.unitCost,
+      variantUnitCostBs: Number(variant.unitCostBs ?? 0),
+      docExchangeRate,
+    });
     const batchRepo = em.getRepository(InventoryBatch);
     const targetBatch = lineDto.batchId
       ? await incrementBatchForPositiveAdjustment(
@@ -179,14 +191,29 @@ export class InventoryAdjustmentsService {
               lineIndex,
               lineDto,
               metrics,
+              pricing.unitCostBs,
+              pricing.exchangeRate,
             ),
           ),
         );
+
+    const effectiveUnitCostBs = lineDto.batchId
+      ? Number(targetBatch.unitCostBs ?? variant.unitCostBs ?? 0)
+      : pricing.unitCostBs;
+    const effectiveRate = lineDto.batchId
+      ? (targetBatch.exchangeRate ?? pricing.lineRate)
+      : pricing.exchangeRate;
 
     const warehouseStockAfter = roundQuantity(metrics.theoreticalStock + metrics.deltaQuantity);
     variant.currentStock = roundQuantity(Number(variant.currentStock) + metrics.deltaQuantity);
     if (lineDto.unitCost !== undefined && lineDto.unitCost !== null && metrics.unitCost > 0) {
       variant.unitCost = metrics.unitCost;
+    }
+    if (
+      effectiveUnitCostBs > 0 &&
+      (lineDto.unitCost !== undefined || lineDto.unitCostBs !== undefined)
+    ) {
+      variant.unitCostBs = effectiveUnitCostBs;
     }
     await em.getRepository(InventoryProductVariant).save(variant);
 
@@ -197,6 +224,8 @@ export class InventoryAdjustmentsService {
         batchId: targetBatch.id,
         warehouseId: doc.warehouseId,
         metrics,
+        unitCostBs: effectiveUnitCostBs,
+        exchangeRate: effectiveRate,
         stockAfter: warehouseStockAfter,
         documentNumber: doc.documentNumber,
         globalNotes,
@@ -215,6 +244,9 @@ export class InventoryAdjustmentsService {
           metrics,
           savedMovement.id,
           lineDto.notes,
+          undefined,
+          undefined,
+          effectiveUnitCostBs,
         ),
       ),
     );
@@ -258,6 +290,7 @@ export class InventoryAdjustmentsService {
         lineDto.notes,
         Number(movement.quantity),
         Number(movement.unitCost),
+        Number(movement.unitCostBs ?? 0),
       );
       created.push(await itemTxRepo.save(itemTxRepo.create(itemPayload)));
     }

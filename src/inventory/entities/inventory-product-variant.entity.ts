@@ -131,6 +131,16 @@ export class InventoryProductVariant {
 
   @Column({
     type: 'numeric',
+    precision: 14,
+    scale: 2,
+    default: 0,
+    name: 'unit_cost_bs',
+    transformer: decimalTransformer,
+  })
+  unitCostBs: number;
+
+  @Column({
+    type: 'numeric',
     precision: 12,
     scale: 2,
     nullable: true,
@@ -138,6 +148,16 @@ export class InventoryProductVariant {
     transformer: nullableDecimalTransformer,
   })
   salePrice: number | null;
+
+  @Column({
+    type: 'numeric',
+    precision: 14,
+    scale: 2,
+    nullable: true,
+    name: 'sale_price_bs',
+    transformer: nullableDecimalTransformer,
+  })
+  salePriceBs: number | null;
 
   @Column({
     type: 'numeric',

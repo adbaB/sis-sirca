@@ -68,6 +68,18 @@ export class CreateInventoryAdjustmentItemDto {
   @IsNumber()
   @Min(0, { message: 'El costo unitario no puede ser negativo.' })
   readonly unitCost?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0, { message: 'El costo unitario en Bolívares no puede ser negativo.' })
+  readonly unitCostBs?: number;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @Min(0.0001)
+  readonly exchangeRate?: number;
 }
 
 /**

@@ -119,6 +119,13 @@ src/<feature>/
   - PostgreSQL **no indexa claves foráneas automáticamente**: toda columna `@ManyToOne` / FK debe tener su `@Index('IDX_tabla_columna_id')` explícito y su `foreignKeyConstraintName`.
   - Definir `@Check(...)` constraints en la entidad y migración para estados válidos y montos no negativos (`>= 0`).
   - Todo cambio de esquema requiere su migración explícita en `src/database/migrations/`.
+- **Migraciones con TypeORM CLI (Obligatorio)**:
+  - **PROHIBIDO** crear archivos de migración manualmente o inventar/redondear timestamps (ej. `1795100000000-...`).
+  - Toda migración nueva **DEBE** generarse exclusivamente mediante TypeORM CLI para obtener un timestamp real único en milisegundos y evitar colisiones entre ramas:
+    - Cambios detectables desde entidades: `pnpm run migrations:generate src/database/migrations/<NombreEnPascalCase>`
+    - Migraciones de datos, permisos o SQL personalizado: `pnpm run migrations:create src/database/migrations/<NombreEnPascalCase>`
+  - Incluir siempre el prefijo de ruta `src/database/migrations/<Nombre>` para no crear archivos en la raíz, y auditar el SQL generado en `up()` / `down()` (índices FK, `CHK_*`, reversibilidad) antes de ejecutar `pnpm run migrations:run`.
+  - **Nunca** renombrar ni modificar el timestamp de migraciones históricas ya aplicadas en base de datos.
 
 ---
 
@@ -129,5 +136,6 @@ Antes de dar por finalizada cualquier tarea o PR, el agente o desarrollador debe
 - 🔴 **[Blocking]**: ¿Algún servicio tiene más de 5 dependencias en el constructor o usa `@Inject(REQUEST)`?
 - 🔴 **[Blocking]**: ¿Hay operaciones multi-tabla sin `@Transactional()` o efectos secundarios (WhatsApp/S3/OCR) ejecutándose dentro de la transacción de BD?
 - 🔴 **[Blocking]**: ¿Existen tipos `any`, spread de DTOs (`...dto`), parámetros UUID sin `ParseUUIDPipe`, queries N+1 o fuga de PHI/diagnósticos en logs?
+- 🔴 **[Blocking]**: ¿Toda migración nueva en `src/database/migrations/` fue generada con TypeORM CLI (`pnpm run migrations:generate` o `pnpm run migrations:create`) usando un timestamp real único (sin timestamps manuales ni redondeados)?
 - 🟡 **[Important]**: ¿Se extrajo la lógica matemática/transformación a helpers puros con su respectivo `.spec.ts` siguiendo [`/tdd`](.agents/skills/tdd/SKILL.md)?
 - 🟢 **[Verification]**: ¿Pasan `npm run check-types`, `npm run test` y `npm run build` sin errores?

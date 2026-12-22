@@ -29,6 +29,7 @@ export enum InventoryAdjustmentDirection {
 @Check('CHK_inv_adj_items_physical', '"physical_stock" >= 0')
 @Check('CHK_inv_adj_items_delta', '"delta_quantity" > 0')
 @Check('CHK_inv_adj_items_unit_cost', '"unit_cost" >= 0')
+@Check('CHK_inv_adj_items_unit_cost_bs', '"unit_cost_bs" >= 0')
 export class InventoryAdjustmentItem {
   @PrimaryGeneratedColumn('uuid')
   id: string;
@@ -96,6 +97,16 @@ export class InventoryAdjustmentItem {
     transformer: decimalTransformer,
   })
   unitCost: number;
+
+  @Column({
+    type: 'numeric',
+    precision: 14,
+    scale: 2,
+    default: 0,
+    name: 'unit_cost_bs',
+    transformer: decimalTransformer,
+  })
+  unitCostBs: number;
 
   @Column({ type: 'uuid', nullable: true, name: 'movement_id' })
   movementId?: string | null;
