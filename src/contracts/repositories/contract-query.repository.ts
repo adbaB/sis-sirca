@@ -35,7 +35,10 @@ export class ContractQueryRepository {
     }
 
     if (query.stage) {
-      qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED')");
+      const allowedStatuses = query.includeInactive
+        ? "('ACTIVE', 'SUSPENDED', 'INACTIVE')"
+        : "('ACTIVE', 'SUSPENDED')";
+      qb.andWhere(`contract.status IN ${allowedStatuses}`);
     } else if (query.status) {
       qb.andWhere('contract.status = :status', { status: query.status });
     }
@@ -52,6 +55,7 @@ export class ContractQueryRepository {
   async findContractsForPipeline(
     advisorId?: string,
     targetBillingMonth?: string,
+    includeInactive = false,
   ): Promise<Contract[]> {
     const qb = this.contractsRepository.createQueryBuilder('contract');
 
@@ -60,7 +64,21 @@ export class ContractQueryRepository {
       'person',
     );
 
-    qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED')");
+    if (!includeInactive) {
+      qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED')");
+    } else if (targetBillingMonth) {
+      qb.andWhere(
+        `(contract.status IN ('ACTIVE', 'SUSPENDED') OR (contract.status = 'INACTIVE' AND EXISTS (
+          SELECT 1 FROM invoices inv_m
+          WHERE inv_m.contract_id = contract.id
+            AND inv_m.billing_month = :targetBillingMonth
+            AND inv_m.deleted_at IS NULL
+        )))`,
+        { targetBillingMonth },
+      );
+    } else {
+      qb.andWhere("contract.status IN ('ACTIVE', 'SUSPENDED', 'INACTIVE')");
+    }
 
     if (advisorId) {
       qb.andWhere('contract.advisor_id = :advisorId', { advisorId });

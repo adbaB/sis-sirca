@@ -193,8 +193,9 @@ export class ContractsService {
     advisorId?: string,
     month?: string | number,
     year?: string | number,
+    includeInactive = false,
   ): Promise<PipelineStatsResult> {
-    return this.statisticsService.getPipelineStats(advisorId, month, year);
+    return this.statisticsService.getPipelineStats(advisorId, month, year, includeInactive);
   }
 
   async getAffiliationStats(

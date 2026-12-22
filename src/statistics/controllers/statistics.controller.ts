@@ -24,7 +24,9 @@ export class StatisticsController {
   async getStatistics(
     @Query('month_billing') monthBilling: string,
     @Query('advisor_uuid') advisorUuid?: string,
+    @Query('include_inactive') includeInactive?: string | boolean,
   ): Promise<StatisticsResponse> {
-    return this.statisticsService.getStatistics(monthBilling, advisorUuid);
+    const parsedIncludeInactive = includeInactive === true || includeInactive === 'true';
+    return this.statisticsService.getStatistics(monthBilling, advisorUuid, parsedIncludeInactive);
   }
 }

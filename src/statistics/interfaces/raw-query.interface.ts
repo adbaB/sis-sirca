@@ -7,6 +7,8 @@ export interface VerificationKpiRaw {
   facturas_pendientes_verificar: string;
   monto_sin_verificar: string;
   monto_sin_verificar_bs: string;
+  inactive_monto_verificado?: string;
+  inactive_monto_sin_verificar?: string;
 }
 
 export interface InvoiceSummaryRaw {
@@ -21,6 +23,11 @@ export interface InvoiceSummaryRaw {
   total_base_amount: string;
   total_retention: string;
   total_collected: string;
+  total_invoices_count?: string;
+  inactive_invoices_count?: string;
+  inactive_grand_total_amount?: string;
+  inactive_total_retention?: string;
+  inactive_total_collected?: string;
 }
 
 export interface AffiliatesSummaryRaw {
@@ -29,6 +36,7 @@ export interface AffiliatesSummaryRaw {
   inclusion_amount: string | number;
   subscription_count: string | number;
   subscription_amount: string | number;
+  inactive_total_affiliates?: string | number;
 }
 
 export interface MonthlyTrendRaw {

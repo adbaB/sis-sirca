@@ -3,7 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { AffiliationHistory } from '../entities/affiliation-history.entity';
-import { Contract } from '../entities/contract.entity';
+import { Contract, ContractStatus } from '../entities/contract.entity';
 import { ContractQueryRepository } from '../repositories/contract-query.repository';
 import { ContractStatisticsService } from '../services/contract-statistics.service';
 
@@ -161,6 +161,136 @@ describe('ContractStatisticsService', () => {
       await expect(service.getPipelineStats(undefined, 8, 2026.5)).rejects.toThrow(
         BadRequestException,
       );
+    });
+
+    it('should pass includeInactive=false and omit comparison by default', async () => {
+      const mockContract = {
+        id: 'c-active',
+        status: ContractStatus.ACTIVE,
+        monthlyAmount: 50,
+        invoices: [
+          {
+            billingMonth: '2026-08',
+            baseAmount: 50,
+            totalAmount: 50,
+            paidAmount: 50,
+            status: 'PAID',
+            payments: [],
+          },
+        ],
+      } as unknown as Contract;
+
+      queryRepository.findContractsForPipeline.mockResolvedValue([mockContract]);
+
+      const res = await service.getPipelineStats(undefined, '08', '2026');
+
+      expect(queryRepository.findContractsForPipeline).toHaveBeenCalledWith(
+        undefined,
+        '2026-08',
+        false,
+      );
+      expect(res.comparison).toBeUndefined();
+      expect(res.stats.totalPipeline).toBe(50);
+    });
+
+    it('should separate active and inactive contracts in comparison when includeInactive is true', async () => {
+      const activeContract = {
+        id: 'c-active',
+        status: ContractStatus.ACTIVE,
+        monthlyAmount: 100,
+        invoices: [
+          {
+            billingMonth: '2026-08',
+            baseAmount: 100,
+            totalAmount: 100.1,
+            paidAmount: 100.1,
+            retentionAmount: 0,
+            status: 'PAID',
+            payments: [],
+          },
+        ],
+      } as unknown as Contract;
+
+      const inactiveContract = {
+        id: 'c-inactive',
+        status: ContractStatus.INACTIVE,
+        monthlyAmount: 50,
+        invoices: [
+          {
+            billingMonth: '2026-08',
+            baseAmount: 50,
+            totalAmount: 50.2,
+            paidAmount: 20,
+            retentionAmount: 5.05,
+            status: 'PARTIAL',
+            payments: [],
+          },
+        ],
+      } as unknown as Contract;
+
+      queryRepository.findContractsForPipeline.mockResolvedValue([
+        activeContract,
+        inactiveContract,
+      ]);
+
+      const res = await service.getPipelineStats(undefined, '08', '2026', true);
+
+      expect(queryRepository.findContractsForPipeline).toHaveBeenCalledWith(
+        undefined,
+        '2026-08',
+        true,
+      );
+      expect(res.stats.totalPipeline).toBe(150.3);
+      expect(res.stats.totalCollected).toBe(120.1);
+      expect(res.stats.totalPending).toBe(25.15);
+      expect(res.stats.totalRetention).toBe(5.05);
+      expect(res.counts.paid).toBe(1);
+      expect(res.counts.partial).toBe(1);
+
+      expect(res.comparison).toBeDefined();
+      expect(res.comparison!.active.contractsCount).toBe(1);
+      expect(res.comparison!.active.stats.totalPipeline).toBe(100.1);
+      expect(res.comparison!.active.counts.paid).toBe(1);
+      expect(res.comparison!.inactive.contractsCount).toBe(1);
+      expect(res.comparison!.inactive.stats.totalPipeline).toBe(50.2);
+      expect(res.comparison!.inactive.stats.totalCollected).toBe(20);
+      expect(res.comparison!.inactive.stats.totalPending).toBe(25.15);
+      expect(res.comparison!.inactive.counts.partial).toBe(1);
+    });
+
+    it('should ignore INACTIVE contracts without invoices in cumulative mode', async () => {
+      const inactiveWithoutInvoices = {
+        id: 'c-inactive-empty',
+        status: ContractStatus.INACTIVE,
+        monthlyAmount: 999,
+        invoices: [],
+      } as unknown as Contract;
+
+      const activeContract = {
+        id: 'c-active',
+        status: ContractStatus.ACTIVE,
+        monthlyAmount: 75,
+        invoices: [
+          {
+            status: 'PENDING',
+            totalAmount: 75,
+            paidAmount: 0,
+            payments: [],
+          },
+        ],
+      } as unknown as Contract;
+
+      queryRepository.findContractsForPipeline.mockResolvedValue([
+        inactiveWithoutInvoices,
+        activeContract,
+      ]);
+
+      const res = await service.getPipelineStats(undefined, undefined, undefined, true);
+
+      expect(res.stats.totalPipeline).toBe(75);
+      expect(res.stats.totalPending).toBe(75);
+      expect(res.comparison!.active.contractsCount).toBe(1);
+      expect(res.comparison!.inactive.contractsCount).toBe(0);
     });
   });
 

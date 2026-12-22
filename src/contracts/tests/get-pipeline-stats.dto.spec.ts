@@ -84,4 +84,18 @@ describe('GetPipelineStatsDto Validation', () => {
     const errors = await validate(dto);
     expect(errors.length).toBeGreaterThan(0);
   });
+
+  it('should transform includeInactive string values accurately', async () => {
+    const dtoTrue = plainToInstance(GetPipelineStatsDto, { includeInactive: 'true' });
+    expect(await validate(dtoTrue)).toHaveLength(0);
+    expect(dtoTrue.includeInactive).toBe(true);
+
+    const dtoFalse = plainToInstance(GetPipelineStatsDto, { includeInactive: 'false' });
+    expect(await validate(dtoFalse)).toHaveLength(0);
+    expect(dtoFalse.includeInactive).toBe(false);
+
+    const dtoBool = plainToInstance(GetPipelineStatsDto, { includeInactive: true });
+    expect(await validate(dtoBool)).toHaveLength(0);
+    expect(dtoBool.includeInactive).toBe(true);
+  });
 });

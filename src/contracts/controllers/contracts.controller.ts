@@ -95,7 +95,12 @@ export class ContractsController {
   @Get('pipeline-stats')
   @RequirePermissions('read:contracts', 'read:pipeline')
   getPipelineStats(@Query() query: GetPipelineStatsDto) {
-    return this.contractsService.getPipelineStats(query.advisorId, query.month, query.year);
+    return this.contractsService.getPipelineStats(
+      query.advisorId,
+      query.month,
+      query.year,
+      query.includeInactive,
+    );
   }
 
   @Get('affiliation-stats')

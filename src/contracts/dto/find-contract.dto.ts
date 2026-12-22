@@ -1,4 +1,5 @@
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsBoolean, IsOptional, IsString, IsUUID } from 'class-validator';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto';
 
 export class FindContractDto extends PaginationQueryDto {
@@ -41,4 +42,9 @@ export class FindContractDto extends PaginationQueryDto {
   @IsString()
   @IsOptional()
   year?: string;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean({ message: 'El parámetro includeInactive debe ser un booleano.' })
+  includeInactive?: boolean;
 }

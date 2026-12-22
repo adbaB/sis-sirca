@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
+  InactiveComparison,
   PaymentBreakdown,
   StatisticsResponse,
   StatisticsSummary,
@@ -16,6 +17,14 @@ import {
 export class StatisticsService {
   constructor(private readonly datasource: DataSource) {}
 
+  private round2(value: number): number {
+    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  }
+
+  private getContractStatusFilter(includeInactive: boolean): string {
+    return includeInactive ? `'ACTIVE', 'SUSPENDED', 'INACTIVE'` : `'ACTIVE', 'SUSPENDED'`;
+  }
+
   /**
    * GET /statistics?year=2026&month=5&advisorUuid=<uuid>
    *
@@ -23,16 +32,26 @@ export class StatisticsService {
    * a las interfaces del dashboard.
    *
    * @param advisorUuid – opcional; si se omite, incluye todos los asesores.
+   * @param includeInactive – opcional; si es true, incluye contratos INACTIVE y devuelve desglose comparativo.
    */
-  async getStatistics(billingMonth: string, advisorUuid?: string): Promise<StatisticsResponse> {
+  async getStatistics(
+    billingMonth: string,
+    advisorUuid?: string,
+    includeInactive = false,
+  ): Promise<StatisticsResponse> {
     const [kpiRaw, summaryRaw, affRaw] = await Promise.all([
-      this.queryVerificationKpi(billingMonth, advisorUuid),
-      this.queryInvoiceSummary(billingMonth, advisorUuid),
-      this.queryAffiliatesAndSubscriptions(billingMonth, advisorUuid),
+      this.queryVerificationKpi(billingMonth, advisorUuid, includeInactive),
+      this.queryInvoiceSummary(billingMonth, advisorUuid, includeInactive),
+      this.queryAffiliatesAndSubscriptions(billingMonth, advisorUuid, includeInactive),
     ]);
 
     const summary = this.buildSummary(kpiRaw, summaryRaw, affRaw);
     const breakdown = this.buildBreakdown(kpiRaw, summaryRaw);
+
+    if (includeInactive) {
+      const comparison = this.buildComparison(kpiRaw, summaryRaw, affRaw, summary);
+      return { summary, breakdown, comparison };
+    }
 
     return { summary, breakdown };
   }
@@ -44,14 +63,22 @@ export class StatisticsService {
   private async queryVerificationKpi(
     billingMonth: string,
     advisorUuid?: string,
+    includeInactive = false,
   ): Promise<VerificationKpiRaw> {
     const params: unknown[] = [billingMonth];
     const advisorFilter = advisorUuid ? `AND c.advisor_id = $${params.push(advisorUuid)}` : '';
+    const statusList = this.getContractStatusFilter(includeInactive);
+    const inactiveSelect = includeInactive
+      ? `,
+        COALESCE(SUM(CASE WHEN processing_qty = 0 AND completed_qty > 0 AND contract_status = 'INACTIVE' THEN paid_amount ELSE 0 END), 0) AS inactive_monto_verificado,
+        COALESCE(SUM(CASE WHEN processing_qty > 0 AND contract_status = 'INACTIVE' THEN paid_amount ELSE 0 END), 0) AS inactive_monto_sin_verificar`
+      : '';
 
     const sql = `
       WITH EstadoFacturas AS (
         SELECT
           i.id                                                          AS invoice_id,
+          c.status                                                      AS contract_status,
           i.paid_amount,
           SUM(p.amount_bs)                                             AS paid_amount_bs,
           SUM(CASE WHEN p.status = 'PROCESSING' THEN 1 ELSE 0 END)    AS processing_qty,
@@ -61,12 +88,12 @@ export class StatisticsService {
         INNER JOIN payments p ON p.invoice_id  = i.id
         WHERE i.status        = 'PAID'
           AND i.billing_month = $1
-          AND c.status        IN ('ACTIVE', 'SUSPENDED')
+          AND c.status        IN (${statusList})
           AND c.deleted_at    IS NULL
           AND i.deleted_at    IS NULL
           AND p.deleted_at    IS NULL
           ${advisorFilter}
-        GROUP BY i.id, i.paid_amount
+        GROUP BY i.id, c.status, i.paid_amount
       )
       SELECT
         SUM(CASE WHEN processing_qty = 0 AND completed_qty > 0 THEN 1            ELSE 0 END) AS facturas_verificadas,
@@ -74,7 +101,7 @@ export class StatisticsService {
         COALESCE(SUM(CASE WHEN processing_qty = 0 AND completed_qty > 0 THEN paid_amount_bs ELSE 0 END), 0) AS monto_verificado_bs,
         SUM(CASE WHEN processing_qty > 0 THEN 1            ELSE 0 END)                       AS facturas_pendientes_verificar,
         COALESCE(SUM(CASE WHEN processing_qty > 0 THEN paid_amount    ELSE 0 END), 0)        AS monto_sin_verificar,
-        COALESCE(SUM(CASE WHEN processing_qty > 0 THEN paid_amount_bs ELSE 0 END), 0)        AS monto_sin_verificar_bs
+        COALESCE(SUM(CASE WHEN processing_qty > 0 THEN paid_amount_bs ELSE 0 END), 0)        AS monto_sin_verificar_bs${inactiveSelect}
       FROM EstadoFacturas;
     `;
     const rows = await this.datasource.query<VerificationKpiRaw[]>(sql, params);
@@ -86,19 +113,35 @@ export class StatisticsService {
         facturas_pendientes_verificar: '0',
         monto_sin_verificar: '0',
         monto_sin_verificar_bs: '0',
+        ...(includeInactive
+          ? {
+              inactive_monto_verificado: '0',
+              inactive_monto_sin_verificar: '0',
+            }
+          : {}),
       }
     );
   }
 
   /* ──────────────────────────────────────────────────────────────────────
-     Query 2 — Resumen global del estado de facturas (contratos activos).
+     Query 2 — Resumen global del estado de facturas (contratos activos o con inactivos).
      ────────────────────────────────────────────────────────────────────── */
   private async queryInvoiceSummary(
     billingMonth: string,
     advisorUuid?: string,
+    includeInactive = false,
   ): Promise<InvoiceSummaryRaw> {
     const params: unknown[] = [billingMonth];
     const advisorFilter = advisorUuid ? `AND c.advisor_id = $${params.push(advisorUuid)}` : '';
+    const statusList = this.getContractStatusFilter(includeInactive);
+    const inactiveSelect = includeInactive
+      ? `,
+        COUNT(*)                                                                                   AS total_invoices_count,
+        COALESCE(SUM(CASE WHEN c.status = 'INACTIVE' THEN 1 ELSE 0 END), 0)                       AS inactive_invoices_count,
+        COALESCE(SUM(CASE WHEN c.status = 'INACTIVE' THEN i.total_amount ELSE 0 END), 0)          AS inactive_grand_total_amount,
+        COALESCE(SUM(CASE WHEN c.status = 'INACTIVE' THEN i.retention_amount ELSE 0 END), 0)      AS inactive_total_retention,
+        COALESCE(SUM(CASE WHEN c.status = 'INACTIVE' AND i.status IN ('PAID', 'PARTIAL') THEN i.paid_amount ELSE 0 END), 0) AS inactive_total_collected`
+      : '';
 
     const sql = `
       SELECT
@@ -122,10 +165,10 @@ export class StatisticsService {
         COALESCE(SUM(i.total_amount), 0)                                    AS grand_total_amount,
         COALESCE(SUM(i.base_amount), 0)                                     AS total_base_amount,
         COALESCE(SUM(i.retention_amount), 0)                                AS total_retention,
-        COALESCE(SUM(CASE WHEN i.status IN ('PAID', 'PARTIAL') THEN i.paid_amount ELSE 0 END), 0) AS total_collected
+        COALESCE(SUM(CASE WHEN i.status IN ('PAID', 'PARTIAL') THEN i.paid_amount ELSE 0 END), 0) AS total_collected${inactiveSelect}
       FROM invoices i
       INNER JOIN contracts c ON c.id = i.contract_id
-      WHERE c.status      IN ('ACTIVE', 'SUSPENDED')
+      WHERE c.status      IN (${statusList})
         AND c.deleted_at  IS NULL
         AND i.deleted_at  IS NULL
         AND i.billing_month = $1
@@ -145,16 +188,29 @@ export class StatisticsService {
         total_base_amount: '0',
         total_retention: '0',
         total_collected: '0',
+        ...(includeInactive
+          ? {
+              total_invoices_count: '0',
+              inactive_invoices_count: '0',
+              inactive_grand_total_amount: '0',
+              inactive_total_retention: '0',
+              inactive_total_collected: '0',
+            }
+          : {}),
       }
     );
   }
 
   /* ──────────────────────────────────────────────────────────────────────
-     Query 3 — Tendencia mensual (últimos 12 billing_month de contratos activos)
+     Query 3 — Tendencia mensual (últimos 12 billing_month)
      ────────────────────────────────────────────────────────────────────── */
-  private async queryMonthlyTrend(advisorUuid?: string): Promise<MonthlyTrendRaw[]> {
+  private async queryMonthlyTrend(
+    advisorUuid?: string,
+    includeInactive = false,
+  ): Promise<MonthlyTrendRaw[]> {
     const params: unknown[] = [];
     const advisorFilter = advisorUuid ? `AND c.advisor_id = $${params.push(advisorUuid)}` : '';
+    const statusList = this.getContractStatusFilter(includeInactive);
 
     const sql = `
       SELECT
@@ -163,7 +219,7 @@ export class StatisticsService {
         SUM(CASE WHEN i.status IN ('PENDING', 'PARTIAL') THEN 1 ELSE 0 END)  AS pending
       FROM invoices i
       INNER JOIN contracts c ON c.id = i.contract_id
-      WHERE c.status         IN ('ACTIVE', 'SUSPENDED')
+      WHERE c.status         IN (${statusList})
         AND i.billing_month IS NOT NULL
         AND i.deleted_at IS NULL
         AND c.deleted_at IS NULL
@@ -182,9 +238,15 @@ export class StatisticsService {
   private async queryAffiliatesAndSubscriptions(
     billingMonth: string,
     advisorUuid?: string,
+    includeInactive = false,
   ): Promise<AffiliatesSummaryRaw> {
     const params: unknown[] = [billingMonth];
     const advisorFilter = advisorUuid ? `AND c.advisor_id = $${params.push(advisorUuid)}` : '';
+    const statusList = this.getContractStatusFilter(includeInactive);
+    const inactiveSelect = includeInactive
+      ? `,
+        COALESCE(SUM(CASE WHEN c.status = 'INACTIVE' AND il.category IN ('INCLUSION', 'MENSUALIDAD') THEN il.quantity ELSE 0 END), 0) AS inactive_total_affiliates`
+      : '';
 
     const sql = `
       SELECT 
@@ -192,12 +254,12 @@ export class StatisticsService {
         COALESCE(SUM(CASE WHEN il.category = 'INCLUSION' THEN il.quantity ELSE 0 END), 0)                   AS inclusion_count,
         COALESCE(SUM(CASE WHEN il.category = 'INCLUSION' THEN il.amount * il.quantity ELSE 0 END), 0)       AS inclusion_amount,
         COALESCE(SUM(CASE WHEN il.category = 'SUSCRIPCION' THEN il.quantity ELSE 0 END), 0)                 AS subscription_count,
-        COALESCE(SUM(CASE WHEN il.category = 'SUSCRIPCION' THEN il.amount * il.quantity ELSE 0 END), 0)     AS subscription_amount
+        COALESCE(SUM(CASE WHEN il.category = 'SUSCRIPCION' THEN il.amount * il.quantity ELSE 0 END), 0)     AS subscription_amount${inactiveSelect}
       FROM invoice_lines il
       INNER JOIN invoices i ON i.id = il.invoice_id
       INNER JOIN contracts c ON c.id = i.contract_id
       WHERE i.billing_month = $1
-        AND c.status IN ('ACTIVE', 'SUSPENDED')
+        AND c.status IN (${statusList})
         AND c.deleted_at IS NULL
         AND i.deleted_at IS NULL
         AND il.deleted_at IS NULL
@@ -211,6 +273,7 @@ export class StatisticsService {
         inclusion_amount: 0,
         subscription_count: 0,
         subscription_amount: 0,
+        ...(includeInactive ? { inactive_total_affiliates: 0 } : {}),
       }
     );
   }
@@ -278,5 +341,73 @@ export class StatisticsService {
         amountBs: 0, // facturas sin pago aún → no hay amount_bs registrado
       },
     ];
+  }
+
+  private buildComparison(
+    kpi: VerificationKpiRaw,
+    inv: InvoiceSummaryRaw,
+    aff: AffiliatesSummaryRaw,
+    summary: StatisticsSummary,
+  ): InactiveComparison {
+    const totalInvoicesCount = Number(inv.total_invoices_count ?? 0);
+    const inactiveInvoicesCount = Number(inv.inactive_invoices_count ?? 0);
+
+    const inactiveTotalInvoice = this.round2(Number(inv.inactive_grand_total_amount ?? 0));
+    const inactiveTotalRetention = this.round2(Number(inv.inactive_total_retention ?? 0));
+    const inactiveTotalCollected = this.round2(Number(inv.inactive_total_collected ?? 0));
+    const inactiveNetDue = Math.max(0, this.round2(inactiveTotalInvoice - inactiveTotalRetention));
+    const inactivePendingUsd = Math.max(0, this.round2(inactiveNetDue - inactiveTotalCollected));
+    const inactiveVerifiedUsd = this.round2(Number(kpi.inactive_monto_verificado ?? 0));
+    const inactiveUnverifiedUsd = this.round2(Number(kpi.inactive_monto_sin_verificar ?? 0));
+    const inactiveAffiliates = Number(aff.inactive_total_affiliates ?? 0);
+
+    const combinedTotalInvoice = this.round2(summary.totalInvoiceAmount);
+    const combinedTotalRetention = this.round2(summary.totalRetentionAmount);
+    const combinedTotalCollected = this.round2(summary.totalCollected);
+    const combinedVerifiedUsd = this.round2(summary.totalAmountVerifiedUsd);
+    const combinedUnverifiedUsd = this.round2(summary.totalAmountUnverifiedUsd);
+    const combinedPendingUsd = this.round2(summary.totalPendingUsd);
+    const combinedAffiliates = Number(summary.totalAffiliates);
+
+    const activeTotalInvoice = this.round2(combinedTotalInvoice - inactiveTotalInvoice);
+    const activeTotalRetention = this.round2(combinedTotalRetention - inactiveTotalRetention);
+    const activeTotalCollected = this.round2(combinedTotalCollected - inactiveTotalCollected);
+    const activePendingUsd = this.round2(combinedPendingUsd - inactivePendingUsd);
+    const activeVerifiedUsd = this.round2(combinedVerifiedUsd - inactiveVerifiedUsd);
+    const activeUnverifiedUsd = this.round2(combinedUnverifiedUsd - inactiveUnverifiedUsd);
+    const activeAffiliates = combinedAffiliates - inactiveAffiliates;
+
+    return {
+      active: {
+        invoicesCount: Math.max(0, totalInvoicesCount - inactiveInvoicesCount),
+        totalInvoiceAmount: Math.max(0, activeTotalInvoice),
+        totalCollected: Math.max(0, activeTotalCollected),
+        totalPendingUsd: Math.max(0, activePendingUsd),
+        totalRetentionAmount: Math.max(0, activeTotalRetention),
+        totalAmountVerifiedUsd: Math.max(0, activeVerifiedUsd),
+        totalAmountUnverifiedUsd: Math.max(0, activeUnverifiedUsd),
+        totalAffiliates: Math.max(0, activeAffiliates),
+      },
+      inactive: {
+        invoicesCount: inactiveInvoicesCount,
+        totalInvoiceAmount: inactiveTotalInvoice,
+        totalCollected: inactiveTotalCollected,
+        totalPendingUsd: inactivePendingUsd,
+        totalRetentionAmount: inactiveTotalRetention,
+        totalAmountVerifiedUsd: inactiveVerifiedUsd,
+        totalAmountUnverifiedUsd: inactiveUnverifiedUsd,
+        totalAffiliates: inactiveAffiliates,
+      },
+      combined: {
+        invoicesCount: totalInvoicesCount,
+        totalInvoiceAmount: combinedTotalInvoice,
+        totalCollected: combinedTotalCollected,
+        totalPendingUsd: combinedPendingUsd,
+        totalRetentionAmount: combinedTotalRetention,
+        totalAmountVerifiedUsd: combinedVerifiedUsd,
+        totalAmountUnverifiedUsd: combinedUnverifiedUsd,
+        totalAffiliates: combinedAffiliates,
+      },
+    };
   }
 }

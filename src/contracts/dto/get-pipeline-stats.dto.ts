@@ -1,5 +1,14 @@
-import { Type } from 'class-transformer';
-import { IsInt, IsNotEmpty, IsOptional, IsUUID, Max, Min, ValidateIf } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsBoolean,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsUUID,
+  Max,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 
 export class GetPipelineStatsDto {
   @IsOptional()
@@ -21,4 +30,9 @@ export class GetPipelineStatsDto {
   @Min(1900, { message: 'El parámetro year debe ser un año válido a partir de 1900.' })
   @Max(2100, { message: 'El parámetro year debe ser un año válido hasta 2100.' })
   year?: number;
+
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean({ message: 'El parámetro includeInactive debe ser un booleano.' })
+  includeInactive?: boolean;
 }

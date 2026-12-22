@@ -17,7 +17,19 @@ export interface PipelineCounts {
   paid: number;
 }
 
+export interface PipelineComparisonSegment {
+  stats: PipelineTotals;
+  counts: PipelineCounts;
+  contractsCount: number;
+}
+
+export interface PipelineComparison {
+  active: PipelineComparisonSegment;
+  inactive: PipelineComparisonSegment;
+}
+
 export interface PipelineStatsResult {
   stats: PipelineTotals;
   counts: PipelineCounts;
+  comparison?: PipelineComparison;
 }

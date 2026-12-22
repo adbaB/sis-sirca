@@ -385,7 +385,13 @@ describe('ContractsService (Facade)', () => {
   describe('Statistics delegates', () => {
     it('getPipelineStats should delegate to statisticsService.getPipelineStats', async () => {
       const res = await service.getPipelineStats('adv-1', '08', '2026');
-      expect(statisticsService.getPipelineStats).toHaveBeenCalledWith('adv-1', '08', '2026');
+      expect(statisticsService.getPipelineStats).toHaveBeenCalledWith('adv-1', '08', '2026', false);
+      expect(res.stats.totalPipeline).toBe(100);
+    });
+
+    it('getPipelineStats should forward includeInactive when true', async () => {
+      const res = await service.getPipelineStats('adv-1', '08', '2026', true);
+      expect(statisticsService.getPipelineStats).toHaveBeenCalledWith('adv-1', '08', '2026', true);
       expect(res.stats.totalPipeline).toBe(100);
     });
 

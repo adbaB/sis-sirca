@@ -4,7 +4,7 @@ import { DateTime } from 'luxon';
 import { Repository } from 'typeorm';
 import { CARACAS_ZONE } from '../../common/utils/date.util';
 import { AffiliationHistory } from '../entities/affiliation-history.entity';
-import { Contract } from '../entities/contract.entity';
+import { Contract, ContractStatus } from '../entities/contract.entity';
 import {
   AffiliationStatsMode,
   AffiliationStatsResult,
@@ -24,6 +24,65 @@ export class ContractStatisticsService {
     private readonly affiliationHistoryRepository: Repository<AffiliationHistory>,
   ) {}
 
+  private round2(value: number): number {
+    return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+  }
+
+  private createEmptyTotals(): PipelineTotals {
+    return {
+      totalPipeline: 0,
+      totalCollected: 0,
+      totalPending: 0,
+      totalRetention: 0,
+      baseRecurring: 0,
+      inclusionAmount: 0,
+      inclusionCount: 0,
+      subscriptionAmount: 0,
+      subscriptionCount: 0,
+    };
+  }
+
+  private createEmptyCounts(): PipelineCounts {
+    return { pending: 0, rejected: 0, partial: 0, paid: 0 };
+  }
+
+  private roundTotals(totals: PipelineTotals): PipelineTotals {
+    return {
+      totalPipeline: this.round2(totals.totalPipeline),
+      totalCollected: this.round2(totals.totalCollected),
+      totalPending: this.round2(totals.totalPending),
+      totalRetention: this.round2(totals.totalRetention ?? 0),
+      baseRecurring: this.round2(totals.baseRecurring ?? 0),
+      inclusionAmount: this.round2(totals.inclusionAmount ?? 0),
+      inclusionCount: totals.inclusionCount ?? 0,
+      subscriptionAmount: this.round2(totals.subscriptionAmount ?? 0),
+      subscriptionCount: totals.subscriptionCount ?? 0,
+    };
+  }
+
+  private mergeTotals(a: PipelineTotals, b: PipelineTotals): PipelineTotals {
+    return this.roundTotals({
+      totalPipeline: a.totalPipeline + b.totalPipeline,
+      totalCollected: a.totalCollected + b.totalCollected,
+      totalPending: a.totalPending + b.totalPending,
+      totalRetention: (a.totalRetention ?? 0) + (b.totalRetention ?? 0),
+      baseRecurring: (a.baseRecurring ?? 0) + (b.baseRecurring ?? 0),
+      inclusionAmount: (a.inclusionAmount ?? 0) + (b.inclusionAmount ?? 0),
+      inclusionCount: (a.inclusionCount ?? 0) + (b.inclusionCount ?? 0),
+      subscriptionAmount: (a.subscriptionAmount ?? 0) + (b.subscriptionAmount ?? 0),
+      subscriptionCount: (a.subscriptionCount ?? 0) + (b.subscriptionCount ?? 0),
+    });
+  }
+
+  private mergeCounts(a: PipelineCounts, b: PipelineCounts): PipelineCounts {
+    return {
+      pending: a.pending + b.pending,
+      rejected: a.rejected + b.rejected,
+      partial: a.partial + b.partial,
+      paid: a.paid + b.paid,
+    };
+  }
+
   /**
    * Calculates financial metrics and contract counts by stage for the dashboard pipeline.
    */
@@ -31,6 +90,7 @@ export class ContractStatisticsService {
     advisorId?: string,
     month?: string | number,
     year?: string | number,
+    includeInactive = false,
   ): Promise<PipelineStatsResult> {
     const hasMonth = month !== undefined && month !== null && month !== '';
     const hasYear = year !== undefined && year !== null && year !== '';
@@ -59,30 +119,73 @@ export class ContractStatisticsService {
     const contracts = await this.contractQueryRepo.findContractsForPipeline(
       advisorId,
       targetBillingMonth,
+      includeInactive,
     );
 
-    const totals: PipelineTotals = {
-      totalPipeline: 0,
-      totalCollected: 0,
-      totalPending: 0,
-      totalRetention: 0,
-      baseRecurring: 0,
-      inclusionAmount: 0,
-      inclusionCount: 0,
-      subscriptionAmount: 0,
-      subscriptionCount: 0,
-    };
-    const counts: PipelineCounts = { pending: 0, rejected: 0, partial: 0, paid: 0 };
+    if (!includeInactive) {
+      const totals = this.createEmptyTotals();
+      const counts = this.createEmptyCounts();
+
+      for (const contract of contracts) {
+        if (targetBillingMonth) {
+          this.classifyContractByMonth(contract, targetBillingMonth, totals, counts);
+        } else {
+          this.classifyContractCumulative(contract, totals, counts);
+        }
+      }
+
+      return { stats: totals, counts };
+    }
+
+    const activeTotals = this.createEmptyTotals();
+    const activeCounts = this.createEmptyCounts();
+    let activeContractsCount = 0;
+
+    const inactiveTotals = this.createEmptyTotals();
+    const inactiveCounts = this.createEmptyCounts();
+    let inactiveContractsCount = 0;
 
     for (const contract of contracts) {
+      const isInactive = contract.status === ContractStatus.INACTIVE;
+      const targetTotals = isInactive ? inactiveTotals : activeTotals;
+      const targetCounts = isInactive ? inactiveCounts : activeCounts;
+
       if (targetBillingMonth) {
-        this.classifyContractByMonth(contract, targetBillingMonth, totals, counts);
+        const prevInvoices =
+          contract.invoices?.filter((inv) => inv.billingMonth === targetBillingMonth) ?? [];
+        if (prevInvoices.length === 0) continue;
+        this.classifyContractByMonth(contract, targetBillingMonth, targetTotals, targetCounts);
       } else {
-        this.classifyContractCumulative(contract, totals, counts);
+        if (isInactive && (!contract.invoices || contract.invoices.length === 0)) continue;
+        this.classifyContractCumulative(contract, targetTotals, targetCounts);
+      }
+
+      if (isInactive) {
+        inactiveContractsCount++;
+      } else {
+        activeContractsCount++;
       }
     }
 
-    return { stats: totals, counts };
+    const roundedActiveTotals = this.roundTotals(activeTotals);
+    const roundedInactiveTotals = this.roundTotals(inactiveTotals);
+
+    return {
+      stats: this.mergeTotals(roundedActiveTotals, roundedInactiveTotals),
+      counts: this.mergeCounts(activeCounts, inactiveCounts),
+      comparison: {
+        active: {
+          stats: roundedActiveTotals,
+          counts: activeCounts,
+          contractsCount: activeContractsCount,
+        },
+        inactive: {
+          stats: roundedInactiveTotals,
+          counts: inactiveCounts,
+          contractsCount: inactiveContractsCount,
+        },
+      },
+    };
   }
 
   /**
@@ -194,6 +297,13 @@ export class ContractStatisticsService {
     totals: PipelineTotals,
     counts: PipelineCounts,
   ): void {
+    if (
+      contract.status === ContractStatus.INACTIVE &&
+      (!contract.invoices || contract.invoices.length === 0)
+    ) {
+      return;
+    }
+
     totals.totalPipeline += Number(contract.monthlyAmount);
 
     const hasRejection = contract.invoices?.some(

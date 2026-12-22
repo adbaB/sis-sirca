@@ -53,10 +53,28 @@ export interface MonthlyTrend {
   pending: number;
 }
 
+export interface StatusSegmentSummary {
+  invoicesCount: number;
+  totalInvoiceAmount: number;
+  totalCollected: number;
+  totalPendingUsd: number;
+  totalRetentionAmount: number;
+  totalAmountVerifiedUsd: number;
+  totalAmountUnverifiedUsd: number;
+  totalAffiliates: number;
+}
+
+export interface InactiveComparison {
+  active: StatusSegmentSummary;
+  inactive: StatusSegmentSummary;
+  combined: StatusSegmentSummary;
+}
+
 /** Full statistics API response */
 export interface StatisticsResponse {
   summary: StatisticsSummary;
   breakdown: PaymentBreakdown[];
+  comparison?: InactiveComparison;
 }
 
 /** Filter state for dashboard */
